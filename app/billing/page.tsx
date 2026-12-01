@@ -5,6 +5,7 @@ import { SiteFooter, SiteHeader } from "@/components/SiteChrome";
 import { currentUser } from "@/lib/auth";
 import { billingProvider, midtransSnapJsUrl } from "@/lib/billing";
 import { isAdminEmail } from "@/lib/env";
+import { formatDate } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
 import { parseQrisOrderRef } from "@/lib/qris";
 import { getQuotaState, listAllOrdersForAdmin, listOrders } from "@/lib/repo";
@@ -48,6 +49,9 @@ export default async function BillingPage() {
           <span className="font-medium text-slate-200">
             {PLANS[user.plan as keyof typeof PLANS]?.name ?? user.plan}
           </span>
+          {user.plan !== "free" && typeof user.plan_expires_at === "number" && user.plan_expires_at > 0
+            ? ` (berlaku sampai ${formatDate(user.plan_expires_at)})`
+            : ""}
           {" · "}
           {quota.unlimited ? "kuota tak terbatas" : `sisa kuota ${quota.remaining}/${quota.limit} bulan ini`}
         </p>

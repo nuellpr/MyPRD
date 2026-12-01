@@ -14,6 +14,7 @@ export async function sendEmail({ to, subject, html }: { to: string; subject: st
       subject,
       html,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     const detail = await res.text();

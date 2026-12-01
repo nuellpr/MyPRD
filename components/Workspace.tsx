@@ -262,6 +262,7 @@ export function Workspace({
           onDone: (payload) => {
             setStreamText("");
             const nextPrdObj = payload.prd as { content?: string; version?: number } | undefined;
+            const nextQuota = payload.quota as WorkspaceQuota | undefined;
             if (nextPrdObj?.content) {
               setPrd(nextPrdObj.content);
               setPrdVersion(nextPrdObj.version ?? prdVersion + 1);
@@ -277,6 +278,7 @@ export function Workspace({
                 },
               ]);
             }
+            if (nextQuota) setQuotaState(nextQuota);
           },
           onError: (msg) => {
             setStreamText("");
@@ -287,27 +289,29 @@ export function Workspace({
       return;
     }
 
+    let chatBuffer = "";
     await post(
       `/api/projects/${project.id}/chat`,
       { message: text, modelId },
       {
-        onDelta: (delta) => setStreamText((prev) => prev + delta),
+        onDelta: (delta) => {
+          chatBuffer += delta;
+          setStreamText(chatBuffer);
+        },
         onDone: (payload) => {
-          setStreamText((current) => {
-            const finalContent = current.trim();
-            if (finalContent) {
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: String(payload.messageId ?? `a-${Date.now()}`),
-                  role: "assistant",
-                  content: finalContent,
-                  createdAt: Date.now(),
-                },
-              ]);
-            }
-            return "";
-          });
+          setStreamText("");
+          const finalContent = chatBuffer.trim();
+          if (finalContent) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: String(payload.messageId ?? `a-${Date.now()}`),
+                role: "assistant",
+                content: finalContent,
+                createdAt: Date.now(),
+              },
+            ]);
+          }
         },
         onError: (msg) => {
           setStreamText("");
