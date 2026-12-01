@@ -24,28 +24,212 @@ function methodLabel(provider: string): string {
   }
 }
 
-function wrapEmailLayout(title: string, badge: string, bodyHtml: string, cta?: { label: string; url: string }): string {
-  const safeTitle = escapeHtml(title);
-  const safeBadge = escapeHtml(badge);
-  const ctaHtml = cta
-    ? `<p style="margin:24px 0 8px"><a href="${escapeHtml(cta.url)}" style="display:inline-block;background:#35d6ff;color:#060912;text-decoration:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:10px">${escapeHtml(cta.label)}</a></p>`
+type EmailTone = "brand" | "success" | "warning" | "danger" | "admin";
+
+interface TonePalette {
+  barGradient: string;
+  pillBg: string;
+  pillBorder: string;
+  pillText: string;
+  ctaBg: string;
+  ctaGradient: string;
+}
+
+const TONE_PALETTES: Record<EmailTone, TonePalette> = {
+  brand: {
+    barGradient: "linear-gradient(90deg,#4f7cff,#35d6ff,#a78bfa)",
+    pillBg: "#eff6ff",
+    pillBorder: "#bfdbfe",
+    pillText: "#1d4ed8",
+    ctaBg: "#2563eb",
+    ctaGradient: "linear-gradient(90deg,#3b82f6,#2563eb)",
+  },
+  success: {
+    barGradient: "linear-gradient(90deg,#10b981,#34d399,#38bdf8)",
+    pillBg: "#ecfdf5",
+    pillBorder: "#a7f3d0",
+    pillText: "#047857",
+    ctaBg: "#059669",
+    ctaGradient: "linear-gradient(90deg,#10b981,#059669)",
+  },
+  warning: {
+    barGradient: "linear-gradient(90deg,#f59e0b,#fbbf24,#fb923c)",
+    pillBg: "#fffbeb",
+    pillBorder: "#fde68a",
+    pillText: "#b45309",
+    ctaBg: "#2563eb",
+    ctaGradient: "linear-gradient(90deg,#3b82f6,#2563eb)",
+  },
+  danger: {
+    barGradient: "linear-gradient(90deg,#f43f5e,#fb7185,#f97316)",
+    pillBg: "#fff1f2",
+    pillBorder: "#fecdd3",
+    pillText: "#be123c",
+    ctaBg: "#e11d48",
+    ctaGradient: "linear-gradient(90deg,#f43f5e,#e11d48)",
+  },
+  admin: {
+    barGradient: "linear-gradient(90deg,#6366f1,#8b5cf6,#35d6ff)",
+    pillBg: "#eef2ff",
+    pillBorder: "#c7d2fe",
+    pillText: "#4338ca",
+    ctaBg: "#4f46e5",
+    ctaGradient: "linear-gradient(90deg,#6366f1,#4f46e5)",
+  },
+};
+
+function originFromUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+  } catch {
+    // Fallback ke APP_URL / domain publik jika URL relatif.
+  }
+  return (process.env.APP_URL ?? "https://myprd.site").replace(/\/+$/, "") || "https://myprd.site";
+}
+
+interface ReceiptRow {
+  label: string;
+  valueHtml: string;
+  highlight?: boolean;
+}
+
+function receiptTable(rows: ReceiptRow[]): string {
+  const rowHtml = rows
+    .map((row, idx) => {
+      const topBorder = idx === 0 ? "" : "border-top:1px solid #e2e8f0;";
+      const rowBg = row.highlight ? "background-color:#f8fafc;" : "";
+      const labelStyle = row.highlight
+        ? "font-weight:700;color:#0f172a;"
+        : "color:#64748b;";
+      const valueStyle = row.highlight
+        ? "font-weight:700;color:#2563eb;font-size:15px;"
+        : "font-weight:600;color:#0f172a;";
+      return `<tr style="${rowBg}">
+        <td style="padding:11px 14px;${topBorder}font-size:13px;${labelStyle}">${escapeHtml(row.label)}</td>
+        <td style="padding:11px 14px;${topBorder}text-align:right;font-size:13px;${valueStyle}">${row.valueHtml}</td>
+      </tr>`;
+    })
+    .join("");
+
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;margin:16px 0;">
+    ${rowHtml}
+  </table>`;
+}
+
+function wrapEmailLayout(options: {
+  title: string;
+  badge: string;
+  subtitle?: string;
+  bodyHtml: string;
+  cta?: { label: string; url: string };
+  originUrl: string;
+  tone: EmailTone;
+}): string {
+  const palette = TONE_PALETTES[options.tone];
+  const origin = originFromUrl(options.originUrl);
+  let hostLabel = "myprd.site";
+  try {
+    hostLabel = new URL(origin).host || "myprd.site";
+  } catch {
+    // Gunakan fallback domain publik.
+  }
+
+  const year = new Date().getUTCFullYear();
+  const safeTitle = escapeHtml(options.title);
+  const safeBadge = escapeHtml(options.badge);
+  const safeSubtitle = options.subtitle ? escapeHtml(options.subtitle) : "";
+
+  const logoUrl = escapeHtml(`${origin}/logo-mark.png`);
+  const homeUrl = escapeHtml(origin);
+  const communityUrl = escapeHtml(`${origin}/komunitas`);
+  const privacyUrl = escapeHtml(`${origin}/privacy`);
+
+  const ctaHtml = options.cta
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 6px;">
+        <tr>
+          <td style="border-radius:10px;background-color:${palette.ctaBg};background:${palette.ctaGradient};">
+            <a href="${escapeHtml(options.cta.url)}" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">
+              ${escapeHtml(options.cta.label)}
+            </a>
+          </td>
+        </tr>
+      </table>`
     : "";
+
   return `<!doctype html>
 <html lang="id">
-<body style="margin:0;padding:24px;background:#060912;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e2e8f0">
-  <div style="max-width:560px;margin:0 auto;background:#0b1022;border:1px solid #1e293b;border-radius:16px;overflow:hidden">
-    <div style="background:linear-gradient(135deg,#0f1f47,#162a5c);padding:20px 24px;border-bottom:1px solid #1e293b">
-      <div style="font-size:12px;font-weight:700;letter-spacing:0.08em;color:#7fe3ff;text-transform:uppercase">MyPRD · ${safeBadge}</div>
-      <h1 style="margin:6px 0 0;font-size:18px;line-height:1.35;color:#ffffff">${safeTitle}</h1>
-    </div>
-    <div style="padding:22px 24px;font-size:14px;line-height:1.6;color:#cbd5e1">
-      ${bodyHtml}
-      ${ctaHtml}
-    </div>
-    <div style="padding:14px 24px;border-top:1px solid #1e293b;font-size:12px;color:#64748b">
-      Email otomatis dari MyPRD — Platform PRD &amp; Task Breakdown untuk AI Coding Agent.
-    </div>
-  </div>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${safeTitle}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="height:4px;background:${palette.barGradient};font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px 0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="vertical-align:middle;">
+                    <a href="${homeUrl}" style="text-decoration:none;display:inline-block;">
+                      <table role="presentation" cellspacing="0" cellpadding="0">
+                        <tr>
+                          <td style="vertical-align:middle;padding-right:10px;">
+                            <img src="${logoUrl}" alt="MyPRD" width="36" height="30" style="display:block;border:0;border-radius:7px;" />
+                          </td>
+                          <td style="vertical-align:middle;">
+                            <span style="font-size:20px;font-weight:800;letter-spacing:0.03em;color:#0f172a;">My</span><span style="font-size:20px;font-weight:800;letter-spacing:0.03em;color:#2563eb;">PRD</span>
+                          </td>
+                        </tr>
+                      </table>
+                    </a>
+                  </td>
+                  <td align="right" style="vertical-align:middle;">
+                    <span style="display:inline-block;padding:4px 11px;border-radius:999px;background-color:${palette.pillBg};border:1px solid ${palette.pillBorder};font-size:11px;font-weight:700;letter-spacing:0.04em;color:${palette.pillText};text-transform:uppercase;">
+                      ${safeBadge}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <h1 style="margin:22px 0 0;font-size:22px;line-height:1.3;font-weight:700;color:#0f172a;">
+                ${safeTitle}
+              </h1>
+              ${safeSubtitle ? `<p style="margin:6px 0 0;font-size:14px;line-height:1.5;color:#64748b;">${safeSubtitle}</p>` : ""}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px 28px;font-size:14px;line-height:1.65;color:#334155;">
+              ${options.bodyHtml}
+              ${ctaHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;line-height:1.6;color:#64748b;">
+              <p style="margin:0 0 6px;">Email otomatis dari MyPRD — Platform PRD &amp; Task Breakdown untuk AI Coding Agent.</p>
+              <p style="margin:0;">
+                Hak Cipta © ${year} MyPRD
+                &nbsp;·&nbsp;
+                <a href="${homeUrl}" style="color:#64748b;text-decoration:none;">${escapeHtml(hostLabel)}</a>
+                &nbsp;|&nbsp;
+                <a href="${communityUrl}" style="color:#64748b;text-decoration:none;">Komunitas</a>
+                &nbsp;|&nbsp;
+                <a href="${privacyUrl}" style="color:#64748b;text-decoration:none;">Kebijakan Privasi</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`;
 }
@@ -84,23 +268,57 @@ export function buildOrderCreatedEmail(input: OrderCreatedEmailInput): { subject
   const uniqueCode = input.uniqueCode ?? 0;
   const baseAmount = input.baseAmountIdr ?? input.amountIdr;
   const subject = `[MyPRD] Tagihan Pembayaran Paket ${plan.name} — ${formatIdr(input.amountIdr)}`;
+
+  const rows: ReceiptRow[] = [
+    {
+      label: "Order ID",
+      valueHtml: `<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(input.orderId)}</span>`,
+    },
+    { label: "Metode", valueHtml: escapeHtml(methodLabel(input.provider)) },
+    { label: "Harga paket", valueHtml: escapeHtml(formatIdr(baseAmount)) },
+  ];
+  if (uniqueCode > 0) {
+    rows.push({
+      label: "Kode unik QRIS",
+      valueHtml: `<span style="color:#2563eb;">+${escapeHtml(formatIdr(uniqueCode))}</span>`,
+    });
+  }
+  rows.push({
+    label: "Total transfer",
+    valueHtml: escapeHtml(formatIdr(input.amountIdr)),
+    highlight: true,
+  });
+
   const body = `
-    <p style="margin-top:0">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
-    <p>Order langganan paket <strong>${escapeHtml(plan.name)}</strong> kamu telah dibuat. Berikut rincian tagihannya:</p>
-    <table style="width:100%;border-collapse:collapse;background:#060912;border:1px solid #1e293b;border-radius:10px;margin:14px 0">
-      <tr><td style="padding:8px 12px;color:#94a3b8">Order ID</td><td style="padding:8px 12px;text-align:right;color:#fff;font-family:monospace">${escapeHtml(input.orderId)}</td></tr>
-      <tr><td style="padding:8px 12px;color:#94a3b8">Metode</td><td style="padding:8px 12px;text-align:right;color:#fff">${escapeHtml(methodLabel(input.provider))}</td></tr>
-      <tr><td style="padding:8px 12px;color:#94a3b8">Harga paket</td><td style="padding:8px 12px;text-align:right;color:#fff">${escapeHtml(formatIdr(baseAmount))}</td></tr>
-      ${uniqueCode > 0 ? `<tr><td style="padding:8px 12px;color:#94a3b8">Kode unik QRIS</td><td style="padding:8px 12px;text-align:right;color:#7fe3ff">+${escapeHtml(formatIdr(uniqueCode))}</td></tr>` : ""}
-      <tr style="border-top:1px solid #1e293b"><td style="padding:10px 12px;font-weight:700;color:#fff">Total transfer</td><td style="padding:10px 12px;text-align:right;font-weight:700;color:#35d6ff;font-size:16px">${escapeHtml(formatIdr(input.amountIdr))}</td></tr>
-    </table>
-    ${input.merchantName ? `<p style="font-size:12px;color:#94a3b8">Merchant QRIS: <strong style="color:#e2e8f0">${escapeHtml(input.merchantName)}</strong>${input.nmid ? ` (NMID ${escapeHtml(input.nmid)})` : ""}. Scan lewat GoPay, ShopeePay, DANA, OVO, LinkAja, atau m-Banking.</p>` : ""}
+    <p style="margin:0 0 12px;">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
+    <p style="margin:0 0 16px;">Order langganan paket <strong>${escapeHtml(plan.name)}</strong> kamu telah dibuat. Berikut rincian tagihannya:</p>
+    <div style="margin:0 0 16px;padding:16px 18px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;text-align:center;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;">Total transfer · Paket ${escapeHtml(plan.name)}</div>
+      <div style="margin-top:4px;font-size:24px;font-weight:800;color:#0f172a;">${escapeHtml(formatIdr(input.amountIdr))}</div>
+    </div>
+    ${receiptTable(rows)}
+    ${
+      input.merchantName
+        ? `<div style="margin:14px 0 0;padding:12px 14px;background-color:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;font-size:12px;line-height:1.55;color:#1e3a8a;">
+            Merchant QRIS: <strong>${escapeHtml(input.merchantName)}</strong>${input.nmid ? ` (NMID ${escapeHtml(input.nmid)})` : ""}. Scan lewat GoPay, ShopeePay, DANA, OVO, LinkAja, atau m-Banking.
+          </div>`
+        : ""
+    }
   `;
+
   return {
     subject,
-    html: wrapEmailLayout(`Tagihan Paket ${plan.name}`, "Tagihan Order", body, {
-      label: "Buka Halaman Pembayaran",
-      url: input.billingUrl,
+    html: wrapEmailLayout({
+      title: `Tagihan Paket ${plan.name}`,
+      badge: "Tagihan Order",
+      subtitle: "Selesaikan pembayaran untuk mengaktifkan paketmu.",
+      bodyHtml: body,
+      cta: {
+        label: "Buka Halaman Pembayaran",
+        url: input.billingUrl,
+      },
+      originUrl: input.billingUrl,
+      tone: "brand",
     }),
   };
 }
@@ -123,17 +341,43 @@ export interface PaymentSubmittedEmailInput {
 export function buildPaymentSubmittedEmail(input: PaymentSubmittedEmailInput): { subject: string; html: string } {
   const plan = getPlan(input.planId);
   const subject = `[MyPRD] Konfirmasi Pembayaran QRIS Diterima (${input.orderId})`;
+  const rows: ReceiptRow[] = [
+    {
+      label: "Order ID",
+      valueHtml: `<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(input.orderId)}</span>`,
+    },
+    { label: "Paket", valueHtml: escapeHtml(plan.name) },
+    { label: "Nominal transfer", valueHtml: escapeHtml(formatIdr(input.amountIdr)), highlight: true },
+  ];
+  if (input.note) {
+    rows.push({
+      label: "Catatan pengirim",
+      valueHtml: `<em>${escapeHtml(input.note)}</em>`,
+    });
+  }
+
   const body = `
-    <p style="margin-top:0">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
-    <p>Terima kasih! Konfirmasi pembayaran via QRIS kamu sebesar <strong>${escapeHtml(formatIdr(input.amountIdr))}</strong> untuk paket <strong>${escapeHtml(plan.name)}</strong> (Order <code>${escapeHtml(input.orderId)}</code>) sudah kami terima.</p>
-    ${input.note ? `<p>Catatan pengirim: <em>${escapeHtml(input.note)}</em></p>` : ""}
-    <p>Admin sedang mencocokkan mutasi pembayaranmu. Kamu akan menerima email lagi segera setelah paket aktif.</p>
+    <p style="margin:0 0 12px;">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
+    <p style="margin:0 0 14px;">Terima kasih! Konfirmasi pembayaran via QRIS kamu sebesar <strong>${escapeHtml(formatIdr(input.amountIdr))}</strong> untuk paket <strong>${escapeHtml(plan.name)}</strong> sudah kami terima.</p>
+    ${receiptTable(rows)}
+    <div style="margin:14px 0 0;padding:12px 14px;background-color:#fffbeb;border:1px solid #fde68a;border-radius:10px;font-size:13px;line-height:1.55;color:#92400e;">
+      Admin sedang mencocokkan mutasi pembayaranmu. Kamu akan menerima email lagi segera setelah paket aktif.
+    </div>
   `;
+
   return {
     subject,
-    html: wrapEmailLayout("Konfirmasi Pembayaran Diterima", "Menunggu Verifikasi", body, {
-      label: "Cek Status Order",
-      url: input.billingUrl,
+    html: wrapEmailLayout({
+      title: "Konfirmasi Pembayaran Diterima",
+      badge: "Menunggu Verifikasi",
+      subtitle: "Kami sedang mengecek mutasi transfer QRIS kamu.",
+      bodyHtml: body,
+      cta: {
+        label: "Cek Status Order",
+        url: input.billingUrl,
+      },
+      originUrl: input.billingUrl,
+      tone: "warning",
     }),
   };
 }
@@ -157,21 +401,45 @@ export interface AdminQrisConfirmEmailInput {
 export function buildAdminQrisConfirmEmail(input: AdminQrisConfirmEmailInput): { subject: string; html: string } {
   const plan = getPlan(input.planId);
   const subject = `[MyPRD Admin] Konfirmasi QRIS ${formatIdr(input.amountIdr)} (${plan.name})`;
+  const rows: ReceiptRow[] = [
+    { label: "Pembeli", valueHtml: escapeHtml(input.buyerName || input.buyerEmail) },
+    {
+      label: "Email",
+      valueHtml: `<span style="color:#2563eb;">${escapeHtml(input.buyerEmail)}</span>`,
+    },
+    {
+      label: "Order ID",
+      valueHtml: `<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(input.orderId)}</span>`,
+    },
+    { label: "Paket", valueHtml: escapeHtml(plan.name) },
+    { label: "Nominal unik", valueHtml: escapeHtml(formatIdr(input.amountIdr)), highlight: true },
+  ];
+  if (input.note) {
+    rows.push({
+      label: "Catatan",
+      valueHtml: `<em>${escapeHtml(input.note)}</em>`,
+    });
+  }
+
   const body = `
-    <p style="margin-top:0">User <strong>${escapeHtml(input.buyerName || input.buyerEmail)}</strong> (<code>${escapeHtml(input.buyerEmail)}</code>) menandai sudah transfer via QRIS.</p>
-    <ul style="padding-left:18px;margin:12px 0">
-      <li>Order ID: <code>${escapeHtml(input.orderId)}</code></li>
-      <li>Paket: <strong>${escapeHtml(plan.name)}</strong></li>
-      <li>Nominal unik: <strong style="color:#35d6ff">${escapeHtml(formatIdr(input.amountIdr))}</strong></li>
-      ${input.note ? `<li>Catatan: <em>${escapeHtml(input.note)}</em></li>` : ""}
-    </ul>
-    <p>Cocokkan nominal di notifikasi GoPay Merchant lalu setujui lewat panel admin di halaman Billing.</p>
+    <p style="margin:0 0 12px;">User <strong>${escapeHtml(input.buyerName || input.buyerEmail)}</strong> menandai sudah transfer via QRIS.</p>
+    ${receiptTable(rows)}
+    <p style="margin:12px 0 0;font-size:13px;color:#475569;">Cocokkan nominal di notifikasi GoPay Merchant lalu setujui lewat panel admin di halaman Billing.</p>
   `;
+
   return {
     subject,
-    html: wrapEmailLayout("Verifikasi Pembayaran Masuk", "Admin Billing", body, {
-      label: "Buka Panel Admin Billing",
-      url: input.billingUrl,
+    html: wrapEmailLayout({
+      title: "Verifikasi Pembayaran Masuk",
+      badge: "Admin Billing",
+      subtitle: "Ada konfirmasi transfer QRIS yang perlu dicek.",
+      bodyHtml: body,
+      cta: {
+        label: "Buka Panel Admin Billing",
+        url: input.billingUrl,
+      },
+      originUrl: input.billingUrl,
+      tone: "admin",
     }),
   };
 }
@@ -195,21 +463,36 @@ export function buildPaymentSuccessEmail(input: PaymentSuccessEmailInput): { sub
   const plan = getPlan(input.planId);
   const quotaLabel = plan.unlimited ? "PRD tak terbatas/bulan" : `${plan.monthlyQuota} PRD/bulan`;
   const subject = `[MyPRD] Pembayaran Berhasil — Paket ${plan.name} Sudah Aktif`;
+
   const body = `
-    <p style="margin-top:0">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
-    <p>Pembayaranmu telah terverifikasi <strong style="color:#34d399">Lunas</strong>! Paket <strong>${escapeHtml(plan.name)}</strong> sekarang aktif di akunmu dengan kuota <strong>${quotaLabel}</strong>.</p>
-    <table style="width:100%;border-collapse:collapse;background:#060912;border:1px solid #1e293b;border-radius:10px;margin:14px 0">
-      <tr><td style="padding:8px 12px;color:#94a3b8">Order ID</td><td style="padding:8px 12px;text-align:right;color:#fff;font-family:monospace">${escapeHtml(input.orderId)}</td></tr>
-      <tr><td style="padding:8px 12px;color:#94a3b8">Metode</td><td style="padding:8px 12px;text-align:right;color:#fff">${escapeHtml(methodLabel(input.provider))}</td></tr>
-      <tr><td style="padding:8px 12px;color:#94a3b8">Status</td><td style="padding:8px 12px;text-align:right;color:#34d399;font-weight:700">Lunas</td></tr>
-      <tr><td style="padding:8px 12px;color:#94a3b8">Total dibayar</td><td style="padding:8px 12px;text-align:right;color:#fff;font-weight:700">${escapeHtml(formatIdr(input.amountIdr))}</td></tr>
-    </table>
+    <p style="margin:0 0 12px;">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
+    <div style="margin:0 0 16px;padding:14px 16px;background-color:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;color:#065f46;font-size:14px;line-height:1.55;">
+      Pembayaranmu telah terverifikasi <strong>Lunas</strong>! Paket <strong>${escapeHtml(plan.name)}</strong> sekarang aktif di akunmu dengan kuota <strong>${escapeHtml(quotaLabel)}</strong>.
+    </div>
+    ${receiptTable([
+      {
+        label: "Order ID",
+        valueHtml: `<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(input.orderId)}</span>`,
+      },
+      { label: "Metode", valueHtml: escapeHtml(methodLabel(input.provider)) },
+      { label: "Status", valueHtml: `<span style="color:#059669;font-weight:700;">Lunas</span>` },
+      { label: "Total dibayar", valueHtml: escapeHtml(formatIdr(input.amountIdr)), highlight: true },
+    ])}
   `;
+
   return {
     subject,
-    html: wrapEmailLayout(`Paket ${plan.name} Aktif`, "Pembayaran Lunas", body, {
-      label: "Mulai Buat PRD di Dashboard",
-      url: input.dashboardUrl,
+    html: wrapEmailLayout({
+      title: `Paket ${plan.name} Aktif`,
+      badge: "Pembayaran Lunas",
+      subtitle: "Akunmu siap membuat PRD tanpa hambatan.",
+      bodyHtml: body,
+      cta: {
+        label: "Mulai Buat PRD di Dashboard",
+        url: input.dashboardUrl,
+      },
+      originUrl: input.dashboardUrl,
+      tone: "success",
     }),
   };
 }
@@ -231,16 +514,35 @@ export interface PaymentRejectedEmailInput {
 export function buildPaymentRejectedEmail(input: PaymentRejectedEmailInput): { subject: string; html: string } {
   const plan = getPlan(input.planId);
   const subject = `[MyPRD] Pembayaran Order ${input.orderId} Tidak Dapat Diverifikasi`;
+
   const body = `
-    <p style="margin-top:0">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
-    <p>Kami belum menemukan mutasi masuk sebesar <strong>${escapeHtml(formatIdr(input.amountIdr))}</strong> untuk Order <code>${escapeHtml(input.orderId)}</code> (paket <strong>${escapeHtml(plan.name)}</strong>), sehingga order ditandai gagal.</p>
-    <p>Jika dana sudah terpotong atau ingin mencoba lagi, silakan buat order baru di halaman Billing.</p>
+    <p style="margin:0 0 12px;">Halo <strong>${escapeHtml(input.userName || "Builder")}</strong>,</p>
+    ${receiptTable([
+      {
+        label: "Order ID",
+        valueHtml: `<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(input.orderId)}</span>`,
+      },
+      { label: "Paket", valueHtml: escapeHtml(plan.name) },
+      { label: "Nominal", valueHtml: escapeHtml(formatIdr(input.amountIdr)) },
+    ])}
+    <div style="margin:14px 0 0;padding:12px 14px;background-color:#fff1f2;border:1px solid #fecdd3;border-radius:10px;font-size:13px;line-height:1.55;color:#9f1239;">
+      Kami belum menemukan mutasi masuk sebesar <strong>${escapeHtml(formatIdr(input.amountIdr))}</strong> untuk order ini, sehingga order ditandai gagal. Jika dana sudah terpotong atau ingin mencoba lagi, silakan buat order baru di halaman Billing.
+    </div>
   `;
+
   return {
     subject,
-    html: wrapEmailLayout("Verifikasi Pembayaran Ditolak", "Status Order", body, {
-      label: "Kembali ke Billing",
-      url: input.billingUrl,
+    html: wrapEmailLayout({
+      title: "Verifikasi Pembayaran Ditolak",
+      badge: "Status Order",
+      subtitle: "Pembayaran belum ditemukan di mutasi kami.",
+      bodyHtml: body,
+      cta: {
+        label: "Kembali ke Billing",
+        url: input.billingUrl,
+      },
+      originUrl: input.billingUrl,
+      tone: "danger",
     }),
   };
 }

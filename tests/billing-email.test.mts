@@ -39,6 +39,9 @@ test("buildOrderCreatedEmail menyertakan rincian QRIS, kode unik, dan nama merch
   assert.ok(html.includes("Mas N, Digital &amp; Kreatif"));
   assert.ok(html.includes("ID1026494026150"));
   assert.ok(html.includes("ord_123"));
+  assert.ok(html.includes("https://myprd.test/logo-mark.png"));
+  assert.ok(html.includes("MyPRD"));
+  assert.ok(html.includes("https://myprd.test/privacy"));
 });
 
 test("buildPaymentSubmittedEmail & buildAdminQrisConfirmEmail mengamankan catatan pengirim", () => {
@@ -53,6 +56,9 @@ test("buildPaymentSubmittedEmail & buildAdminQrisConfirmEmail mengamankan catata
   });
   assert.match(buyerMail.subject, /ord_q1/);
   assert.ok(buyerMail.html.includes("GoPay &lt;b&gt;Budi&lt;/b&gt;"));
+  assert.ok(buyerMail.html.includes("https://myprd.test/logo-mark.png"));
+  assert.ok(buyerMail.html.includes("MyPRD"));
+  assert.ok(buyerMail.html.includes("https://myprd.test/privacy"));
 
   const adminMail = buildAdminQrisConfirmEmail({
     to: "admin@example.com",
@@ -66,6 +72,9 @@ test("buildPaymentSubmittedEmail & buildAdminQrisConfirmEmail mengamankan catata
   });
   assert.match(adminMail.subject, /149\.210/);
   assert.ok(adminMail.html.includes("ShopeePay &lt;script&gt;x&lt;/script&gt;"));
+  assert.ok(adminMail.html.includes("https://myprd.test/logo-mark.png"));
+  assert.ok(adminMail.html.includes("MyPRD"));
+  assert.ok(adminMail.html.includes("https://myprd.test/privacy"));
 });
 
 test("buildPaymentSuccessEmail & buildPaymentRejectedEmail memuat status paket dan CTA", () => {
@@ -81,6 +90,9 @@ test("buildPaymentSuccessEmail & buildPaymentRejectedEmail memuat status paket d
   assert.match(okMail.subject, /Pro Sudah Aktif/);
   assert.ok(okMail.html.includes("PRD tak terbatas/bulan"));
   assert.ok(okMail.html.includes("Lunas"));
+  assert.ok(okMail.html.includes("https://myprd.test/logo-mark.png"));
+  assert.ok(okMail.html.includes("MyPRD"));
+  assert.ok(okMail.html.includes("https://myprd.test/privacy"));
 
   const failMail = buildPaymentRejectedEmail({
     to: "budi@example.com",
@@ -92,6 +104,9 @@ test("buildPaymentSuccessEmail & buildPaymentRejectedEmail memuat status paket d
   });
   assert.match(failMail.subject, /ord_fail/);
   assert.ok(failMail.html.includes("Kembali ke Billing"));
+  assert.ok(failMail.html.includes("https://myprd.test/logo-mark.png"));
+  assert.ok(failMail.html.includes("MyPRD"));
+  assert.ok(failMail.html.includes("https://myprd.test/privacy"));
 });
 
 test("sendOrderCreatedEmail mengembalikan false tanpa error saat RESEND_API_KEY kosong dan mengirim via Resend saat diisi", async () => {

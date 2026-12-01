@@ -106,24 +106,37 @@ export function buildOtpVerificationEmail(input: OtpEmailInput): { subject: stri
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(copy.subject)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;padding:24px 12px;">
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:28px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
           <tr>
             <td style="height:4px;background:linear-gradient(90deg,#4f7cff,#35d6ff,#a78bfa);font-size:0;line-height:0;">&nbsp;</td>
           </tr>
           <tr>
             <td style="padding:28px 32px 24px;">
-              <!-- Header Logo -->
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin-bottom:24px;">
+              <!-- Header Logo & Badge -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:24px;">
                 <tr>
-                  <td style="vertical-align:middle;padding-right:10px;">
-                    <img src="${logoUrl}" alt="MyPRD" width="34" height="28" style="display:block;border:0;border-radius:6px;" />
-                  </td>
                   <td style="vertical-align:middle;">
-                    <span style="font-size:20px;font-weight:800;letter-spacing:0.04em;color:#0f172a;">My</span><span style="font-size:20px;font-weight:800;letter-spacing:0.04em;color:#2563eb;">PRD</span>
+                    <a href="${homeUrl}" style="text-decoration:none;display:inline-block;">
+                      <table role="presentation" cellspacing="0" cellpadding="0">
+                        <tr>
+                          <td style="vertical-align:middle;padding-right:10px;">
+                            <img src="${logoUrl}" alt="MyPRD" width="36" height="30" style="display:block;border:0;border-radius:7px;" />
+                          </td>
+                          <td style="vertical-align:middle;">
+                            <span style="font-size:20px;font-weight:800;letter-spacing:0.03em;color:#0f172a;">My</span><span style="font-size:20px;font-weight:800;letter-spacing:0.03em;color:#2563eb;">PRD</span>
+                          </td>
+                        </tr>
+                      </table>
+                    </a>
+                  </td>
+                  <td align="right" style="vertical-align:middle;">
+                    <span style="display:inline-block;padding:4px 11px;border-radius:999px;background-color:#eff6ff;border:1px solid #bfdbfe;font-size:11px;font-weight:700;letter-spacing:0.04em;color:#1d4ed8;text-transform:uppercase;">
+                      Keamanan Akun
+                    </span>
                   </td>
                 </tr>
               </table>
