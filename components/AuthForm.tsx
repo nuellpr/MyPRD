@@ -65,6 +65,7 @@ export function AuthForm({ mode, googleEnabled }: { mode: "login" | "register"; 
   const oauthParam = searchParams.get("oauth");
   const oauthFailed = oauthParam === "gagal";
   const oauthLocked = oauthParam === "locked";
+  const resetDone = !isRegister && searchParams.get("reset") === "1";
   const strength = isRegister ? scorePassword(password) : 0;
 
   async function handleSubmit(event: React.FormEvent) {
@@ -193,6 +194,17 @@ export function AuthForm({ mode, googleEnabled }: { mode: "login" | "register"; 
         </StaggerItem>
 
         <AnimatePresence>
+          {resetDone && !error ? (
+            <motion.p
+              role="status"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300"
+            >
+              Password berhasil diubah. Silakan masuk dengan password barumu.
+            </motion.p>
+          ) : null}
           {error || oauthFailed || oauthLocked ? (
             <motion.p
               role="alert"

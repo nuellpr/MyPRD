@@ -106,15 +106,15 @@ export function PasswordRecoveryForm({ mode, email: initialEmail = "", devCode: 
           </p>
           {devCode ? (
             <p className="break-all rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              Mode dev — kode: <span className="font-mono">{devCode}</span>.{" "}
-              <Link
-                className="font-medium underline"
-                href={`/reset-password?email=${encodeURIComponent(email)}&devCode=${encodeURIComponent(devCode)}`}
-              >
-                Lanjut ganti password →
-              </Link>
+              Mode dev — kode: <span className="font-mono">{devCode}</span>
             </p>
           ) : null}
+          <Link
+            href={`/reset-password?email=${encodeURIComponent(email)}${devCode ? `&devCode=${encodeURIComponent(devCode)}` : ""}`}
+            className="btn-shine inline-flex w-full items-center justify-center rounded-xl bg-linear-to-r from-[#4f7cff] to-[#35d6ff] px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:brightness-110"
+          >
+            Masukkan kode &amp; buat password baru →
+          </Link>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -125,7 +125,7 @@ export function PasswordRecoveryForm({ mode, email: initialEmail = "", devCode: 
             value={email}
             onChange={setEmail}
             autoComplete="email"
-            readOnly={!isForgot}
+            readOnly={!isForgot && Boolean(initialEmail)}
             required
             icon={<IconMail className="h-4 w-4" />}
           />
