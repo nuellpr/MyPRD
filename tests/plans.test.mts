@@ -44,18 +44,17 @@ test("isPlanUpgrade hanya meloloskan paket yang sama atau lebih tinggi", () => {
   assert.equal(isPlanUpgrade("starter", "consult-60"), false);
 });
 
-test("evaluateQuota menghitung sisa kuota dan resetsAt awal bulan berikutnya", () => {
-  const reference = new Date(2026, 0, 15, 10, 0, 0).getTime(); // 15 Jan 2026
+test("evaluateQuota menghitung sisa kuota dan resetsAt awal bulan berikutnya (WIB)", () => {
+  const reference = Date.UTC(2026, 0, 15, 3, 0, 0); // 15 Jan 2026 10:00 WIB
   const state = evaluateQuota("free", 2, reference);
   assert.equal(state.used, 2);
   assert.equal(state.limit, 5);
   assert.equal(state.remaining, 3);
   assert.equal(state.unlimited, false);
   assert.equal(state.allowed, true);
-  const resets = new Date(state.resetsAt);
-  assert.equal(resets.getFullYear(), 2026);
-  assert.equal(resets.getMonth(), 1); // Februari
-  assert.equal(resets.getDate(), 1);
+  // 1 Feb 2026 00:00 WIB = 31 Jan 2026 17:00 UTC
+  const expectedResetsAt = Date.UTC(2026, 1, 1, 0, 0, 0) - 7 * 60 * 60 * 1000;
+  assert.equal(state.resetsAt, expectedResetsAt);
 });
 
 test("evaluateQuota memblokir saat kuota habis dan mengizinkan tak terbatas untuk Pro", () => {

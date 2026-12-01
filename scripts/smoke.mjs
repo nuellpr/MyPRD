@@ -304,7 +304,7 @@ async function main() {
     check("admin-approve -> 200 + paid", approveRes.status === 200 && approveBody.order?.status === "paid");
 
     const meAfter = await json(await api("/api/auth/me"));
-    check("paket user jadi starter + kuota 100", meAfter.user?.plan === "starter" && meAfter.quota?.limit === 100);
+    check("paket user jadi starter + kuota 25", meAfter.user?.plan === "starter" && meAfter.quota?.limit === 25);
 
     const pdfRes = await api(`/api/projects/${projectId}/export?format=pdf`);
     const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
