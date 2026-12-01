@@ -159,6 +159,21 @@ test("streamChat menolak provider yang tidak dikonfigurasi (503)", () => {
   }
 });
 
+test("streamChat menolak model di luar daftar *_MODELS provider (400)", () => {
+  process.env.OPENAI_API_KEY = "sk-test-dummy";
+  process.env.OPENAI_MODELS = "gpt-4o-mini";
+  try {
+    streamChat({ modelId: "openai/o1-pro", messages: [{ role: "user", content: "hai" }] });
+    assert.fail("seharusnya melempar ModelError 400");
+  } catch (error) {
+    assert.ok(error instanceof ModelError);
+    assert.equal((error as InstanceType<typeof ModelError>).status, 400);
+  } finally {
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_MODELS;
+  }
+});
+
 test("mock stream mode chat menghasilkan pertanyaan klarifikasi + usage", async () => {
   const { text, usage } = await completeChat({
     modelId: "mock/myprd-demo",
@@ -361,7 +376,8 @@ test("error HTTP provider diteruskan sebagai ModelError 502", async () => {
       (error: unknown) => {
         assert.ok(error instanceof ModelError);
         assert.equal((error as InstanceType<typeof ModelError>).status, 502);
-        assert.match((error as Error).message, /model turn/);
+        assert.match((error as Error).message, /HTTP 400/);
+        assert.doesNotMatch((error as Error).message, /model turn/);
         return true;
       },
     );

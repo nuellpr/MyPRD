@@ -17,17 +17,64 @@ const LEADING = 1.35;
 
 type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; mono: PDFFont };
 
+const WINANSI_MAP: Record<string, string> = {
+  "→": "->",
+  "←": "<-",
+  "↔": "<->",
+  "⇒": "=>",
+  "▶": ">",
+  "•": "-",
+  "–": "-",
+  "—": "--",
+  "…": "...",
+  "\u2018": "'",
+  "\u2019": "'",
+  "\u201C": '"',
+  "\u201D": '"',
+  "\u00A0": " ",
+  "✓": "[x]",
+  "✔": "[x]",
+  "✗": "[ ]",
+  "✘": "[ ]",
+  "≥": ">=",
+  "≤": "<=",
+  "≠": "!=",
+  "≈": "~",
+};
+
+/**
+ * StandardFonts di pdf-lib hanya mendukung WinAnsi (Latin-1). Ganti simbol umum
+ * ke padanan ASCII dan buang emoji/karakter lain agar export PDF tidak crash.
+ */
+function toWinAnsi(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const mapped = WINANSI_MAP[ch];
+    if (mapped !== undefined) {
+      out += mapped;
+      continue;
+    }
+    const code = ch.codePointAt(0) ?? 0;
+    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function stripInline(text: string): string {
-  return text
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // [label](url) -> label
-    .replace(/(\*\*|__)(.*?)\1/g, "$2") // **bold** -> bold
-    .replace(/(`+)(.*?)\1/g, "$2") // `code` -> code
-    .replace(/<\/?[^>]+>/g, "") // sisa tag HTML
-    .trim();
+  return toWinAnsi(
+    text
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // [label](url) -> label
+      .replace(/(\*\*|__)(.*?)\1/g, "$2") // **bold** -> bold
+      .replace(/(`+)(.*?)\1/g, "$2") // `code` -> code
+      .replace(/<\/?[^>]+>/g, ""), // sisa tag HTML
+  ).trim();
 }
 
 function wrapLine(text: string, font: PDFFont, size: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
+  const safe = toWinAnsi(text);
+  const words = safe.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = "";
   for (const word of words) {
@@ -135,7 +182,7 @@ export async function renderPrdPdf(title: string, markdown: string): Promise<Uin
     }
     const bullet = line.match(/^\s*[-*]\s+(.+)/);
     if (bullet) {
-      drawWrapped(`•  ${stripInline(bullet[1])}`, fonts.regular, 10, 8);
+      drawWrapped(`-  ${stripInline(bullet[1])}`, fonts.regular, 10, 8);
       continue;
     }
     const ordered = line.match(/^\s*\d+[.)]\s+(.+)/);
@@ -174,7 +221,7 @@ export async function renderPrdPdf(title: string, markdown: string): Promise<Uin
       color: rgb(0.5, 0.5, 0.5),
     });
     if (i > 0) {
-      p.drawText(title.slice(0, 60), { x: MARGIN, y: MARGIN - 24, size: 8, font: fonts.regular, color: rgb(0.5, 0.5, 0.5) });
+      p.drawText(toWinAnsi(title).slice(0, 60), { x: MARGIN, y: MARGIN - 24, size: 8, font: fonts.regular, color: rgb(0.5, 0.5, 0.5) });
     }
   }
 

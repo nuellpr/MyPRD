@@ -1,11 +1,22 @@
-import { StreamStalledError, streamChat } from "@/lib/ai";
+import { StreamStalledError, streamChat, type StreamUsage } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { findProvider, parseModelId, resolveActiveModelId } from "@/lib/env";
 import { errorToResponse, SSE_HEADERS, sseEvent, toReadableStream } from "@/lib/http";
 import { estimateCostUsd } from "@/lib/plans";
 import { buildReviseMessages, cleanPrdMarkdown, deriveTitleFromPrd, looksLikePrd, type Language } from "@/lib/prd";
 import { AI_RATE_LIMIT, rateLimit } from "@/lib/rate-limit";
-import { addMessage, getPrd, getProject, recordUsage, savePrd, touchProject, updateProject } from "@/lib/repo";
+import {
+  addMessage,
+  finalizeUsage,
+  getPrd,
+  getProject,
+  getQuotaState,
+  releaseUsage,
+  reserveUsage,
+  savePrd,
+  touchProject,
+  updateProject,
+} from "@/lib/repo";
 import { MAX_USER_MESSAGE_CHARS, sanitizeUserText } from "@/lib/safety";
 import { withHeartbeat } from "@/lib/sse-heartbeat";
 
@@ -36,6 +47,20 @@ export async function POST(request: Request, { params }: Context) {
     const instruction = sanitizeUserText(body.instruction, MAX_USER_MESSAGE_CHARS);
     if (!instruction) return Response.json({ error: "Instruksi revisi tidak boleh kosong." }, { status: 400 });
 
+    const quota = getQuotaState(user.id, user.plan);
+    if (!quota.allowed) {
+      return Response.json(
+        {
+          error: `Kuota generate/revisi PRD bulan ini sudah habis (${quota.used}/${quota.limit}). Upgrade paket untuk lanjut.`,
+          quota,
+        },
+        { status: 402 },
+      );
+    }
+
+    const usageId = reserveUsage({ userId: user.id, projectId: project.id, kind: "prd" });
+    let usageFinalized = false;
+
     const requestedModel = typeof body.modelId === "string" ? body.modelId : undefined;
     const activeModelId = resolveActiveModelId(requestedModel, project.modelId);
     if (activeModelId !== project.modelId) {
@@ -51,15 +76,23 @@ export async function POST(request: Request, { params }: Context) {
       idea: project.idea,
     });
 
-    const { stream, usage } = streamChat({
-      modelId: activeModelId,
-      messages,
-      maxOutputTokens: 6000,
-      temperature: 0.35,
-    });
+    let stream: AsyncIterable<string>;
+    let usage: Promise<StreamUsage>;
+    try {
+      ({ stream, usage } = streamChat({
+        modelId: activeModelId,
+        messages,
+        maxOutputTokens: 6000,
+        temperature: 0.35,
+        signal: request.signal,
+      }));
+    } catch (error) {
+      releaseUsage(usageId);
+      throw error;
+    }
 
-    const encoder = (async function* () {
-      yield sseEvent({ type: "start", modelId: activeModelId });
+    const inner = (async function* () {
+      yield sseEvent({ type: "start", modelId: activeModelId, quota: getQuotaState(user.id, user.plan) });
       let output = "";
       let stalled = false;
       try {
@@ -82,13 +115,14 @@ export async function POST(request: Request, { params }: Context) {
       }
 
       const markdown = cleanPrdMarkdown(output);
-      const prd = looksLikePrd(markdown) ? savePrd(project.id, markdown) : existingPrd;
+      const prdUpdated = looksLikePrd(markdown);
+      const prd = prdUpdated ? savePrd(project.id, markdown) : existingPrd;
       const title = deriveTitleFromPrd(prd.content, project.title);
       if (title !== project.title) updateProject(user.id, project.id, { title });
       const savedMsg = addMessage(
         project.id,
         "assistant",
-        looksLikePrd(markdown)
+        prdUpdated
           ? "✨ PRD dan daftar task berhasil diperbarui sesuai revisimu."
           : "Maaf, hasil revisi tidak lengkap sehingga PRD sebelumnya tetap dipertahankan. Coba ulangi dengan instruksi lebih singkat.",
       );
@@ -97,24 +131,33 @@ export async function POST(request: Request, { params }: Context) {
       const u = await usage;
       const parsed = parseModelId(activeModelId);
       const provider = parsed ? findProvider(parsed.providerId) : undefined;
-      recordUsage({
-        userId: user.id,
-        projectId: project.id,
-        kind: "chat",
-        provider: u.provider,
-        model: u.model,
-        tokensIn: u.tokensIn,
-        tokensOut: u.tokensOut,
-        costUsd: estimateCostUsd(u.tokensIn, u.tokensOut, provider?.costPerMTokIn ?? 0, provider?.costPerMTokOut ?? 0),
-      });
+      if (prdUpdated) {
+        finalizeUsage(usageId, {
+          provider: u.provider,
+          model: u.model,
+          tokensIn: u.tokensIn,
+          tokensOut: u.tokensOut,
+          costUsd: estimateCostUsd(u.tokensIn, u.tokensOut, provider?.costPerMTokIn ?? 0, provider?.costPerMTokOut ?? 0),
+        });
+        usageFinalized = true;
+      }
 
       yield sseEvent({
         type: "done",
         prd,
+        quota: getQuotaState(user.id, user.plan),
         messageId: savedMsg.id,
         title,
         ...(stalled ? { partial: true, warning: "Koneksi model terputus di tengah revisi." } : {}),
       });
+    })();
+
+    const encoder = (async function* () {
+      try {
+        yield* inner;
+      } finally {
+        if (!usageFinalized) releaseUsage(usageId);
+      }
     })();
 
     return new Response(toReadableStream(encoder), { headers: SSE_HEADERS });

@@ -87,7 +87,7 @@ export function BillingPanel({
   currentPlan: string;
   orders: Order[];
   plans: BillingPlanOption[];
-  provider: "mock" | "midtrans" | "mayar" | "qris";
+  provider: "mock" | "midtrans" | "qris";
   snapJsUrl: string;
   isAdmin?: boolean;
   adminOrders?: AdminOrderItem[];
@@ -158,9 +158,6 @@ export function BillingPanel({
       }
       if (data.snapToken) {
         await payWithSnap(snapJsUrl, data.snapToken, { onError: setError, onSettled: () => router.refresh() });
-      } else if (data.provider === "mayar" && data.redirectUrl) {
-        window.location.assign(data.redirectUrl);
-        return;
       }
       router.refresh();
     } catch {
@@ -283,52 +280,6 @@ export function BillingPanel({
     }
   }
 
-  async function mayarLookup(orderId: string): Promise<{ status: string; link: string }> {
-    const res = await fetch("/api/billing/check-status", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ order_id: orderId }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "Permintaan gagal.");
-    return { status: String(data.status ?? ""), link: String(data.link ?? "") };
-  }
-
-  async function continuePay(orderId: string) {
-    setBusy(orderId);
-    setError("");
-    try {
-      const { link } = await mayarLookup(orderId);
-      if (link) window.location.assign(link);
-      else setError("Link pembayaran tidak tersedia. Buat order baru ya.");
-    } catch {
-      setError("Gagal membuka link pembayaran.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function checkStatus(orderId: string) {
-    setBusy(orderId);
-    setError("");
-    try {
-      const { status } = await mayarLookup(orderId);
-      if (status === "paid") {
-        router.refresh();
-        return;
-      }
-      setError(
-        status === "closed"
-          ? "Pembayaran ini sudah ditutup di Mayar. Buat order baru ya."
-          : "Pembayaran belum terdeteksi di Mayar. Tunggu 1-2 menit setelah bayar, lalu coba lagi.",
-      );
-    } catch {
-      setError("Koneksi ke server terputus.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
   return (
     <div>
       <AnimatePresence>
@@ -423,11 +374,6 @@ export function BillingPanel({
         <p className="mt-4 text-xs text-slate-500">
           Mode simulasi: tanpa merchant key, pembayaran diselesaikan lewat tombol simulasi di riwayat order.
         </p>
-      ) : provider === "mayar" ? (
-        <p className="mt-4 text-xs text-slate-500">
-          Pembayaran via Mayar (QRIS, e-wallet, transfer bank). Setelah bayar tekan{" "}
-          <strong className="font-medium text-slate-400">“Saya sudah bayar, cek status”</strong>.
-        </p>
       ) : (
         <p className="mt-4 text-xs text-slate-500">
           Pembayaran via Midtrans (QRIS, e-wallet, transfer bank). Webhook server memverifikasi signature sebelum
@@ -494,27 +440,6 @@ export function BillingPanel({
                       >
                         {busy === order.id ? "Memproses..." : "Simulasikan bayar"}
                       </button>
-                    ) : null}
-
-                    {order.status === "pending" && order.provider === "mayar" && order.providerRef ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          onClick={() => void continuePay(order.id)}
-                          className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-500 disabled:opacity-50"
-                        >
-                          Lanjutkan bayar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          onClick={() => void checkStatus(order.id)}
-                          className="rounded-xl border border-emerald-700/60 px-3 py-1.5 text-xs text-emerald-200 transition hover:border-emerald-500 disabled:opacity-50"
-                        >
-                          {busy === order.id ? "Mengecek..." : "Saya sudah bayar, cek status"}
-                        </button>
-                      </>
                     ) : null}
 
                     {order.status === "pending" && order.provider === "midtrans" && order.providerRef ? (

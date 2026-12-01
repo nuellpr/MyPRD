@@ -17,8 +17,6 @@ function methodLabel(provider: string): string {
       return "Pembayaran via QRIS";
     case "midtrans":
       return "Midtrans (QRIS / e-Wallet / Bank)";
-    case "mayar":
-      return "Mayar";
     default:
       return "Simulasi Lokal";
   }

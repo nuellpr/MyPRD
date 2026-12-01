@@ -3,7 +3,7 @@ import test from "node:test";
 
 process.env.FREE_MONTHLY_QUOTA = "5";
 
-const { PLANS, getPlan, isPlanUpgrade, evaluateQuota, estimateCostUsd, estimateTokens } = await import("../lib/plans.ts");
+const { PLANS, getPlan, effectivePlan, isPlanUpgrade, evaluateQuota, estimateCostUsd, estimateTokens } = await import("../lib/plans.ts");
 
 test("PLANS punya minimal 3 tier sesuai PRD (free/starter/pro)", () => {
   assert.deepEqual(Object.keys(PLANS).sort(), ["free", "pro", "starter"]);
@@ -74,6 +74,14 @@ test("estimateCostUsd menghitung biaya per 1 juta token", () => {
   assert.equal(estimateCostUsd(1_000_000, 1_000_000, 0.15, 0.6), 0.75);
   assert.equal(estimateCostUsd(0, 0, 0.15, 0.6), 0);
   assert.ok(Math.abs(estimateCostUsd(2000, 1000, 3, 15) - (0.006 + 0.015)) < 1e-9);
+});
+
+test("effectivePlan menurunkan paket berbayar ke free setelah kedaluwarsa", () => {
+  const now = 1_700_000_000_000;
+  assert.equal(effectivePlan("pro", now + 60_000, now), "pro");
+  assert.equal(effectivePlan("pro", now - 1, now), "free");
+  assert.equal(effectivePlan("starter", 0, now), "starter");
+  assert.equal(effectivePlan("free", now - 1, now), "free");
 });
 
 test("estimateTokens memakai perkiraan 4 karakter per token", () => {

@@ -55,4 +55,10 @@ describe("renderPrdPdf", () => {
     const doc = await PDFDocument.load(bytes);
     assert.equal(doc.getPageCount(), 1);
   });
+
+  it("emoji dan panah Unicode tidak membuat export PDF crash", async () => {
+    const unicodeMd = "# PRD ✨ Aplikasi Kasir 🚀\n\n- Alur: Login → Bayar ✅\n- [x] T1 — Selesai ✔\n";
+    const bytes = await renderPrdPdf("Kasir 🚀 ✨", unicodeMd);
+    assert.equal(Buffer.from(bytes.slice(0, 5)).toString(), "%PDF-");
+  });
 });

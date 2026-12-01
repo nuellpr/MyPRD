@@ -58,8 +58,19 @@ export const PLANS: Record<PlanId, Plan> = {
   },
 };
 
+export const PLAN_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+
 export function getPlan(planId: string): Plan {
   return PLANS[planId as PlanId] ?? PLANS.free;
+}
+
+/** Kembalikan paket efektif user: turun ke `free` bila langganan berbayar sudah kedaluwarsa. */
+export function effectivePlan(planId: string, planExpiresAt?: number | null, now = Date.now()): PlanId {
+  const plan = getPlan(planId).id;
+  if (plan !== "free" && typeof planExpiresAt === "number" && planExpiresAt > 0 && planExpiresAt < now) {
+    return "free";
+  }
+  return plan;
 }
 
 const PLAN_RANK: Record<PlanId, number> = { free: 0, starter: 1, pro: 2 };
@@ -89,10 +100,12 @@ export interface QuotaState {
   resetsAt: number;
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 export function evaluateQuota(planId: string, used: number, reference = Date.now()): QuotaState {
   const plan = getPlan(planId);
-  const d = new Date(reference);
-  const resetsAt = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  const wib = new Date(reference + WIB_OFFSET_MS);
+  const resetsAt = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth() + 1, 1) - WIB_OFFSET_MS;
   if (plan.unlimited) {
     return {
       plan: plan.id,

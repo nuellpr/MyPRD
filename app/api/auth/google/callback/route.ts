@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import { cookies } from "next/headers";
 import { AuthError, findUserByEmail, setPending2faCookie, setSessionCookie } from "@/lib/auth";
 import { buildOtpVerificationEmail } from "@/lib/auth-email";
 import { sendEmail } from "@/lib/email";
@@ -24,7 +26,14 @@ export async function GET(request: Request) {
   const fail = () => Response.redirect(`${origin}/login?oauth=gagal`, 302);
   try {
     if (!googleConfigured() || url.searchParams.get("error")) return fail();
-    const verified = verifyOAuthState(url.searchParams.get("state") ?? "");
+    const rawState = url.searchParams.get("state") ?? "";
+    const store = await cookies();
+    const expectedState = store.get("myprd_oauth_state")?.value ?? "";
+    store.delete("myprd_oauth_state");
+    const a = Buffer.from(rawState, "utf8");
+    const b = Buffer.from(expectedState, "utf8");
+    if (!expectedState || a.length !== b.length || !crypto.timingSafeEqual(a, b)) return fail();
+    const verified = verifyOAuthState(rawState);
     const code = url.searchParams.get("code");
     if (!code || !verified) return fail();
 
@@ -34,7 +43,7 @@ export async function GET(request: Request) {
     const isNew = !findUserByEmail(profile.email);
     const user = findOrCreateOAuthUser(profile.email, profile.name);
 
-    if (isNew) {
+    if (isNew || user.email_verified === 0) {
       const otp = issueOtp(user.email, "google", user.id);
       const mail = buildOtpVerificationEmail({
         email: user.email,

@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/auth";
-import { defaultModelId, findProvider, parseModelId } from "@/lib/env";
+import { defaultModelId, isAllowedModelId } from "@/lib/env";
 import { errorToResponse, jsonOk, readJson } from "@/lib/http";
 import { createProject, getQuotaState, listProjects } from "@/lib/repo";
 import { MAX_IDEA_CHARS, sanitizeUserText } from "@/lib/safety";
@@ -25,8 +25,7 @@ export async function POST(request: Request) {
     const title = sanitizeUserText(body.title, 120) || idea.split("\n")[0].slice(0, 60) || "Project baru";
 
     let modelId = sanitizeUserText(body.modelId, 120) || defaultModelId();
-    const parsed = parseModelId(modelId);
-    if (!parsed || !findProvider(parsed.providerId)) modelId = defaultModelId();
+    if (!isAllowedModelId(modelId)) modelId = defaultModelId();
 
     const language = body.language === "en" ? "en" : "id";
     const project = createProject({ userId: user.id, title, idea, modelId, language });

@@ -9,7 +9,8 @@
 import { cookies } from "next/headers";
 import { AuthError } from "./auth-error.ts";
 import { getDb, type UserRow } from "./db.ts";
-import { createSession, getActiveSession, revokeSession } from "./repo.ts";
+import { effectivePlan } from "./plans.ts";
+import { createSession, getActiveSession, revokeAllUserSessions, revokeSession } from "./repo.ts";
 import {
   decryptContent,
   encryptContent,
@@ -53,7 +54,7 @@ export function toPublicUser(row: UserRow): PublicUser {
     id: row.id,
     email: row.email,
     name: row.name,
-    plan: row.plan,
+    plan: effectivePlan(row.plan, row.plan_expires_at),
     defaultModelId: row.default_model_id,
     phone: row.phone,
     bio: row.bio,
@@ -186,6 +187,7 @@ export function changePassword(userId: string, currentPassword: string, newPassw
     throw new AuthError("Password baru minimal 8 karakter.", 400);
   }
   getDb().prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(newPassword), userId);
+  revokeAllUserSessions(userId);
 }
 
 export function authenticate(email: string, password: string): UserRow {
@@ -279,7 +281,9 @@ export async function currentUser(): Promise<UserRow | null> {
   // Sesi harus masih ada di server: belum dicabut (logout) dan belum kedaluwarsa.
   const session = getActiveSession(payload.sid);
   if (!session || session.userId !== payload.userId) return null;
-  return findUserById(payload.userId) ?? null;
+  const user = findUserById(payload.userId);
+  if (!user) return null;
+  return { ...user, plan: effectivePlan(user.plan, user.plan_expires_at) };
 }
 
 export async function requireUser(): Promise<UserRow> {

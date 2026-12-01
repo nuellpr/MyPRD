@@ -1,4 +1,4 @@
-import { changePassword, requireUser } from "@/lib/auth";
+import { changePassword, requireUser, setSessionCookie } from "@/lib/auth";
 import { errorToResponse, jsonError, jsonOk, readJson } from "@/lib/http";
 
 /** Ganti password untuk user yang sedang login (bukan OAuth). */
@@ -12,6 +12,8 @@ export async function PATCH(request: Request) {
       return jsonError("Password lama dan baru wajib diisi.", 400);
     }
     changePassword(user.id, currentPassword, newPassword);
+    // Semua sesi lama dicabut; terbitkan sesi baru khusus perangkat ini.
+    await setSessionCookie(user.id);
     return jsonOk({ ok: true });
   } catch (error) {
     return errorToResponse(error);

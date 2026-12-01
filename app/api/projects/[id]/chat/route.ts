@@ -56,7 +56,12 @@ export async function POST(request: Request, { params }: Context) {
       mode: "chat",
     });
 
-    const { stream, usage } = streamChat({ modelId: activeModelId, messages, maxOutputTokens: 1500 });
+    const { stream, usage } = streamChat({
+      modelId: activeModelId,
+      messages,
+      maxOutputTokens: 1500,
+      signal: request.signal,
+    });
 
     const encoder = (async function* () {
       yield sseEvent({ type: "start", modelId: activeModelId });

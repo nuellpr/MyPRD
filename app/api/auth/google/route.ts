@@ -1,6 +1,9 @@
+import { cookies } from "next/headers";
 import { jsonError, publicOrigin } from "@/lib/http";
 import { googleAuthUrl, googleConfigured, googleRedirectUri, signOAuthState } from "@/lib/oauth";
 import { AUTH_RATE_LIMIT, clientIp, rateLimit } from "@/lib/rate-limit";
+
+const OAUTH_STATE_COOKIE = "myprd_oauth_state";
 
 /** Mulai login Google: redirect ke halaman persetujuan Google. */
 export async function GET(request: Request) {
@@ -20,5 +23,16 @@ export async function GET(request: Request) {
   const origin = publicOrigin(request);
   const next = url.searchParams.get("next") ?? "/dashboard";
   const redirectUri = googleRedirectUri(origin);
-  return Response.redirect(googleAuthUrl(signOAuthState(next), redirectUri), 302);
+  const state = signOAuthState(next);
+
+  const store = await cookies();
+  store.set(OAUTH_STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 600,
+  });
+
+  return Response.redirect(googleAuthUrl(state, redirectUri), 302);
 }

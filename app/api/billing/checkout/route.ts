@@ -3,7 +3,6 @@ import {
   BillingError,
   billingProvider,
   checkoutPlan,
-  createMayarPaymentRequest,
   createSnapTransaction,
   midtransClientKey,
 } from "@/lib/billing";
@@ -24,7 +23,6 @@ import { createOrder, pickUniqueQrisAmount, setOrderProviderRef, setOrderStatus 
  * - Provider qris → QRIS dinamis dari payload statis + kode unik 3 digit.
  * - Provider mock → order `pending`, UI menampilkan tombol simulasi bayar.
  * - Provider midtrans → order `pending` + Snap token untuk snap.js.
- * - Provider mayar → order `pending` + link pembayaran Mayar (redirect langsung).
  */
 export async function POST(request: Request) {
   try {
@@ -83,33 +81,6 @@ export async function POST(request: Request) {
     }
 
     const order = createOrder({ userId: user.id, plan: plan.id, amountIdr: plan.priceIdr, provider });
-    if (provider === "mayar") {
-      let payment;
-      try {
-        payment = await createMayarPaymentRequest({
-          orderId: order.id,
-          amountIdr: plan.priceIdr,
-          description: `MyPRD ${plan.name} — langganan 1 bulan`,
-          customerEmail: user.email,
-          customerName: user.name,
-          redirectUrl: billingUrl,
-        });
-      } catch (error) {
-        setOrderStatus(order.id, "failed");
-        throw error;
-      }
-      setOrderProviderRef(order.id, payment.id);
-      const emailNotified = await sendOrderCreatedEmail({
-        to: user.email,
-        userName: user.name,
-        orderId: order.id,
-        planId: plan.id,
-        amountIdr: plan.priceIdr,
-        provider,
-        billingUrl,
-      });
-      return jsonOk({ order: { ...order, providerRef: payment.id }, provider, emailNotified, redirectUrl: payment.link });
-    }
     if (provider === "midtrans") {
       let snap;
       try {

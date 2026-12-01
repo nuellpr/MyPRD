@@ -165,7 +165,6 @@ async function main() {
       ALLOW_DEV_OTP: "1",
       BILLING_PROVIDER: "qris",
       QRIS_STATIC_PAYLOAD: SAMPLE_QRIS,
-      MAYAR_API_KEY: "",
       MIDTRANS_SERVER_KEY: "",
       AI_DEFAULT_MODEL: "mock/myprd-demo",
       ADMIN_EMAILS: email,

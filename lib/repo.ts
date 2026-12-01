@@ -7,7 +7,7 @@
 import crypto from "node:crypto";
 import { getDb, startOfMonthMs, type MessageRow, type OrderRow, type PrdRow, type ProjectRow, type SessionRow, type UserRow } from "./db.ts";
 import { decryptContent, encryptContent, newId } from "./crypto.ts";
-import { evaluateQuota, isPlanUpgrade, type QuotaState } from "./plans.ts";
+import { effectivePlan, evaluateQuota, isPlanUpgrade, PLAN_DURATION_MS, type QuotaState } from "./plans.ts";
 
 export interface Project {
   id: string;
@@ -405,12 +405,33 @@ export function listAllOrdersForAdmin(limit = 50): AdminOrderRow[] {
  * menurunkan paket).
  */
 export function markOrderPaid(orderId: string): { order: Order; alreadyPaid: boolean } | null {
+  const db = getDb();
   const order = getOrderById(orderId);
   if (!order) return null;
   if (order.status === "paid") return { order, alreadyPaid: true };
-  getDb().prepare("UPDATE orders SET status = 'paid', updated_at = ? WHERE id = ?").run(Date.now(), orderId);
-  if (isPlanUpgrade(getUserPlan(order.userId), order.plan)) {
-    getDb().prepare("UPDATE users SET plan = ? WHERE id = ?").run(order.plan, order.userId);
+  const now = Date.now();
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE orders SET status = 'paid', updated_at = ? WHERE id = ?").run(now, orderId);
+    const userRow = db
+      .prepare("SELECT plan, plan_expires_at FROM users WHERE id = ?")
+      .get(order.userId) as { plan: string; plan_expires_at?: number | null } | undefined;
+    const currentPlan = effectivePlan(userRow?.plan ?? "free", userRow?.plan_expires_at, now);
+    if (isPlanUpgrade(currentPlan, order.plan)) {
+      const baseExpiry =
+        typeof userRow?.plan_expires_at === "number" && userRow.plan_expires_at > now
+          ? userRow.plan_expires_at
+          : now;
+      db.prepare("UPDATE users SET plan = ?, plan_expires_at = ? WHERE id = ?").run(
+        order.plan,
+        baseExpiry + PLAN_DURATION_MS,
+        order.userId,
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
   const updated = getOrderById(orderId);
   if (!updated) return null;
@@ -429,8 +450,10 @@ export function setOrderStatus(orderId: string, status: "failed" | "expired"): O
 }
 
 export function getUserPlan(userId: string): string {
-  const row = getDb().prepare("SELECT plan FROM users WHERE id = ?").get(userId) as { plan: string } | undefined;
-  return row?.plan ?? "free";
+  const row = getDb()
+    .prepare("SELECT plan, plan_expires_at FROM users WHERE id = ?")
+    .get(userId) as { plan: string; plan_expires_at?: number | null } | undefined;
+  return effectivePlan(row?.plan ?? "free", row?.plan_expires_at);
 }
 
 /**
@@ -518,6 +541,11 @@ export function getActiveSession(sessionId: string): Session | null {
 /** Cabut satu sesi (logout di perangkat ini; sesi perangkat lain tetap hidup). */
 export function revokeSession(sessionId: string): void {
   getDb().prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+}
+
+/** Cabut seluruh sesi aktif milik user (dipakai saat reset/ganti password). */
+export function revokeAllUserSessions(userId: string): void {
+  getDb().prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
 }
 
 export interface SiteStats {

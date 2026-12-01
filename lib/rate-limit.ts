@@ -59,6 +59,10 @@ export const AUTH_RATE_LIMIT = { limit: 10, windowMs: 5 * 60_000 };
  * (tanpa ini, satu klien bisa dihitung sebagai beberapa bucket).
  */
 export function clientIp(request: Request): string {
+  const cf = request.headers.get("cf-connecting-ip")?.trim();
+  if (cf) return cf;
+  const real = request.headers.get("x-real-ip")?.trim();
+  if (real) return real;
   const first = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
   return first || "local";
 }

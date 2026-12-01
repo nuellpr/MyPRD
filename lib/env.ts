@@ -162,24 +162,29 @@ export function findProvider(providerId: string): ProviderConfig | undefined {
   return getAvailableProviders().find((p) => p.id === providerId);
 }
 
+export function isAllowedModelId(modelId: string): boolean {
+  const parsed = parseModelId(modelId);
+  if (!parsed) return false;
+  const provider = findProvider(parsed.providerId);
+  return Boolean(provider && provider.models.includes(parsed.model));
+}
+
 export function defaultModelId(): string {
   const configured = process.env.AI_DEFAULT_MODEL;
-  if (configured) {
-    const parsed = parseModelId(configured);
-    if (parsed && findProvider(parsed.providerId)) return configured;
+  if (configured && isAllowedModelId(configured)) {
+    return configured;
   }
   const firstNonMock = getAvailableProviders().find((p) => p.id !== "mock");
   if (firstNonMock) return `${firstNonMock.id}/${firstNonMock.models[0]}`;
   return "mock/myprd-demo";
 }
 
-/** Pilih model yang provider-nya aktif: requested -> projectModel -> defaultModelId(). */
+/** Pilih model yang provider dan nama modelnya aktif: requested -> projectModel -> defaultModelId(). */
 export function resolveActiveModelId(requested?: string | null, projectModel?: string | null): string {
   for (const candidate of [requested, projectModel]) {
     const clean = typeof candidate === "string" ? candidate.trim() : "";
     if (!clean) continue;
-    const parsed = parseModelId(clean);
-    if (parsed && findProvider(parsed.providerId)) return clean;
+    if (isAllowedModelId(clean)) return clean;
   }
   return defaultModelId();
 }

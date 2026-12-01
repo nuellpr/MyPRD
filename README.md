@@ -38,7 +38,7 @@ Ide Produk  ──▶  Plan Wizard (Stack + 5 Klarifikasi)  ──▶  PRD 12 Ba
 | **Workspace 3 Tampilan (`Wiki \| Roadmap \| Lihat Task`)** | Split workspace lengkap dengan **Roadmap Mindmap** pan/zoom dot-grid (`Project Root` → kartu `FASE` → `SUB FITUR` → checkbox task), **Wiki** dengan Daftar Isi sticky & diagram **Mermaid SVG** interaktif, serta **Kanban 4 kolom** (`Belum mulai`, `Dikerjakan`, `Selesai`, `Gagal`) + filter fitur & aksi massal. |
 | **Workspace Agent & Modal Implemen** | Sidebar `✨ Revisi PRD` (update PRD & naikkan versi `#v` secara langsung) / `💬 Diskusi`, plus modal **Implemen** berisi prompt siap eksekusi + ekspor `.md`, `tasks.md`, `tasks.json`, dan `.pdf`. |
 | **Multi-Provider AI Router** | Mendukung **BangunWeb AI Router** (`https://router.bangunweb.com/v1`), Google Gemini, OpenAI, OpenRouter, DeepSeek, Kimi, Qwen, Groq, `custom` (OpenAI-compatible), plus provider `mock` untuk demo tanpa API key. |
-| **Billing QRIS Dinamis + Gateway** | Mendukung **QRIS Dinamis** (mengubah QRIS statis merchant menjadi QRIS dinamis berkode unik 3 digit + CRC16 EMVCo, lengkap dengan konfirmasi pembeli & verifikasi admin), serta **Mayar V2**, **Midtrans Snap**, dan mode `mock`. |
+| **Billing QRIS Dinamis + Gateway** | Mendukung **QRIS Dinamis** (mengubah QRIS statis merchant menjadi QRIS dinamis berkode unik 3 digit + CRC16 EMVCo, lengkap dengan konfirmasi pembeli & verifikasi admin), **Midtrans Snap**, dan mode `mock`. |
 | **Keamanan & Auth Modern** | Register/login + **OTP 6 digit**, Google OAuth opsional, reset password via email Resend, sesi revocable di tabel `sessions`, enkripsi at-rest `AES-256-GCM` untuk chat & PRD, serta rate limiting & proteksi prompt injection. |
 
 ---
@@ -48,7 +48,7 @@ Ide Produk  ──▶  Plan Wizard (Stack + 5 Klarifikasi)  ──▶  PRD 12 Ba
 - **Framework:** Next.js 16 (App Router, Turbopack), React 19, TypeScript
 - **Animasi & Visual:** Motion (`motion/react`), Mermaid v12, Tailwind CSS v4
 - **Database & Keamanan:** SQLite (`node:sqlite` bawaan Node 22+/24, WAL mode), `AES-256-GCM`, `scrypt`
-- **Ekspor & Pembayaran:** `pdf-lib`, `qrcode` (EMVCo QRIS CRC16), Mayar V2, Midtrans Snap
+- **Ekspor & Pembayaran:** `pdf-lib`, `qrcode` (EMVCo QRIS CRC16), Midtrans Snap
 
 ---
 

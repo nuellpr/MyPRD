@@ -26,6 +26,18 @@ export async function POST(request: Request, { params }: Context) {
     const project = getProject(user.id, id);
     if (!project) return Response.json({ error: "Project tidak ditemukan." }, { status: 404 });
 
+    const limited = rateLimit(`generate:${user.id}`, AI_RATE_LIMIT.limit, AI_RATE_LIMIT.windowMs);
+    if (!limited.allowed) {
+      return Response.json(
+        { error: `Terlalu banyak permintaan. Coba lagi dalam ${limited.retryAfterSec} detik.` },
+        { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } },
+      );
+    }
+
+    // Baca body dulu sebelum cek + reservasi kuota agar keduanya berjalan
+    // dalam satu tick sinkron tanpa celah `await` di tengahnya.
+    const bodyJson = (await request.json().catch(() => ({}))) as { wizardContext?: unknown; modelId?: unknown };
+
     const quota = getQuotaState(user.id, user.plan);
     if (!quota.allowed) {
       return Response.json(
@@ -37,15 +49,9 @@ export async function POST(request: Request, { params }: Context) {
       );
     }
 
-    const limited = rateLimit(`generate:${user.id}`, AI_RATE_LIMIT.limit, AI_RATE_LIMIT.windowMs);
-    if (!limited.allowed) {
-      return Response.json(
-        { error: `Terlalu banyak permintaan. Coba lagi dalam ${limited.retryAfterSec} detik.` },
-        { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } },
-      );
-    }
+    const usageId = reserveUsage({ userId: user.id, projectId: project.id, kind: "prd" });
+    let usageFinalized = false;
 
-    const bodyJson = (await request.json().catch(() => ({}))) as { wizardContext?: unknown; modelId?: unknown };
     const requestedModel = typeof bodyJson.modelId === "string" ? bodyJson.modelId : undefined;
     const activeModelId = resolveActiveModelId(requestedModel, project.modelId);
     if (activeModelId !== project.modelId) {
@@ -64,12 +70,20 @@ export async function POST(request: Request, { params }: Context) {
       mode: "generate",
     });
 
-    const { stream, usage } = streamChat({ modelId: activeModelId, messages, maxOutputTokens: 6000, temperature: 0.4 });
-
-    // Reservasi kuota sebelum streaming: satu tick sinkron dengan cek kuota di
-    // atas, jadi dua permintaan paralel tidak bisa sama-sama lolos.
-    const usageId = reserveUsage({ userId: user.id, projectId: project.id, kind: "prd" });
-    let usageFinalized = false;
+    let stream: AsyncIterable<string>;
+    let usage: Promise<import("@/lib/ai").StreamUsage>;
+    try {
+      ({ stream, usage } = streamChat({
+        modelId: activeModelId,
+        messages,
+        maxOutputTokens: 6000,
+        temperature: 0.4,
+        signal: request.signal,
+      }));
+    } catch (error) {
+      releaseUsage(usageId);
+      throw error;
+    }
 
     const body = (async function* () {
       yield sseEvent({ type: "start", modelId: activeModelId, quota: getQuotaState(user.id, user.plan) });

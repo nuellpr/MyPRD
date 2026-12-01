@@ -58,6 +58,9 @@ function resolve(modelId: string): { provider: ProviderConfig; model: string } {
   if (provider.id !== "mock" && !provider.apiKey) {
     throw new ModelError(`Provider "${provider.id}" belum dikonfigurasi (API key kosong).`, 503);
   }
+  if (!provider.models.includes(parsed.model)) {
+    throw new ModelError(`Model "${modelId}" tidak tersedia di katalog server.`, 400);
+  }
   return { provider, model: parsed.model };
 }
 
@@ -376,7 +379,8 @@ async function* openAiCompatibleStream(
   if (!res.ok || !res.body) {
     clearIdle();
     const detail = await res.text().catch(() => "");
-    throw new ModelError(`Provider ${provider.id} gagal (${res.status}): ${detail.slice(0, 300) || res.statusText}`, 502);
+    console.error(`[ai:${provider.id}]`, res.status, detail.slice(0, 500));
+    throw new ModelError(`Provider AI ${provider.label} sedang bermasalah (HTTP ${res.status}). Coba lagi sebentar.`, 502);
   }
 
   const decoder = new TextDecoder();

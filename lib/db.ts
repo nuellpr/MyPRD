@@ -16,6 +16,7 @@ export interface UserRow {
   name: string;
   password_hash: string | null; // null = user login via OAuth (tanpa password)
   plan: string;
+  plan_expires_at?: number | null;
   default_model_id: string;
   phone: string;
   bio: string;
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS users (
   name                  TEXT NOT NULL DEFAULT '',
   password_hash         TEXT, -- nullable: user OAuth tidak punya password
   plan                  TEXT NOT NULL DEFAULT 'free',
+  plan_expires_at       INTEGER NOT NULL DEFAULT 0,
   default_model_id      TEXT NOT NULL DEFAULT '',
   phone                 TEXT NOT NULL DEFAULT '',
   bio                   TEXT NOT NULL DEFAULT '',
@@ -227,7 +229,6 @@ function initDb(): DatabaseSync {
   db.exec(SCHEMA);
   sweepStaleUsageReservations(db);
   sweepExpiredSessions(db);
-  sweepPasswordResetTokens(db);
   sweepOtpCodes(db);
   sweepExpiredLockouts(db);
   migrateUsersPasswordNullable(db);
@@ -236,6 +237,7 @@ function initDb(): DatabaseSync {
   migrateEmailVerified(db);
   migrateProjectAgentToken(db);
   migrateUserAvatarAnd2fa(db);
+  migrateUserPlanExpiresAt(db);
   return db;
 }
 
@@ -310,12 +312,6 @@ export function migrateUserProfile(db: DatabaseSync): void {
   if (!cols.some((c) => c.name === "bio")) db.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
 }
 
-/** Bersihkan token reset yang sudah kedaluwarsa atau terpakai (> 1 hari). */
-function sweepPasswordResetTokens(db: DatabaseSync): void {
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  db.prepare("DELETE FROM password_reset_tokens WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)").run(cutoff, cutoff);
-}
-
 /** Bersihkan kode OTP yang kedaluwarsa atau terpakai (> 1 hari). */
 function sweepOtpCodes(db: DatabaseSync): void {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -361,6 +357,14 @@ export function migrateUserAvatarAnd2fa(db: DatabaseSync): void {
   }
 }
 
+/** Migrasi aditif: masa aktif paket langganan (ms epoch; 0 = tanpa batas/free). */
+export function migrateUserPlanExpiresAt(db: DatabaseSync): void {
+  const cols = db.prepare("PRAGMA table_info(users)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "plan_expires_at")) {
+    db.exec("ALTER TABLE users ADD COLUMN plan_expires_at INTEGER NOT NULL DEFAULT 0");
+  }
+}
+
 export function getDb(): DatabaseSync {
   const g = globalThis as unknown as GlobalWithDb;
   if (!g.__myprdDb) {
@@ -369,7 +373,10 @@ export function getDb(): DatabaseSync {
   return g.__myprdDb;
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Awal bulan berjalan dalam zona waktu Asia/Jakarta (WIB, UTC+7). */
 export function startOfMonthMs(reference = Date.now()): number {
-  const d = new Date(reference);
-  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  const wib = new Date(reference + WIB_OFFSET_MS);
+  return Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), 1) - WIB_OFFSET_MS;
 }
