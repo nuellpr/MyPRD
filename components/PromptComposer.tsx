@@ -58,6 +58,7 @@ export function PromptComposer({
   const [referenceNote, setReferenceNote] = useState("");
   const [activePopover, setActivePopover] = useState<"plus" | "template" | "reference" | null>(null);
   const [error, setError] = useState("");
+  const [interimSpeech, setInterimSpeech] = useState("");
   const [pendingNotice, setPendingNotice] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -72,9 +73,9 @@ export function PromptComposer({
     }
   }
 
-  // Typewriter placeholder loop (static when reduced motion or user typed).
+  // Typewriter placeholder loop (static only when user already typed).
   useEffect(() => {
-    if (reduced || idea.length > 0) return;
+    if (idea.length > 0) return;
     let idx = 0;
     let charIdx = EXAMPLES[0].length;
     let deleting = false;
@@ -89,7 +90,7 @@ export function PromptComposer({
           timer = window.setTimeout(step, 34);
         } else {
           deleting = true;
-          timer = window.setTimeout(step, 2400);
+          timer = window.setTimeout(step, 2200);
         }
       } else {
         if (charIdx > 33) {
@@ -104,9 +105,9 @@ export function PromptComposer({
       }
     };
 
-    timer = window.setTimeout(step, 2400);
+    timer = window.setTimeout(step, 1200);
     return () => window.clearTimeout(timer);
-  }, [reduced, idea.length]);
+  }, [idea.length]);
 
   // Tutup popover saat klik di luar.
   useEffect(() => {
@@ -343,9 +344,20 @@ export function PromptComposer({
           maxLength={8000}
           rows={3}
           style={{ fieldSizing: "content" } as React.CSSProperties}
-          placeholder={reduced || idea.length > 0 ? EXAMPLES[0] : placeholder}
+          placeholder={idea.length > 0 ? EXAMPLES[0] : placeholder}
           className="min-h-[92px] max-h-[240px] w-full resize-none bg-transparent text-sm leading-relaxed text-slate-100 placeholder:text-slate-400 focus:outline-none sm:text-base"
         />
+
+        {interimSpeech ? (
+          <div
+            aria-live="polite"
+            className="mt-2 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-200"
+          >
+            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-400" />
+            <span className="font-medium text-rose-300">Mendengarkan:</span>
+            <span className="truncate italic">{interimSpeech}</span>
+          </div>
+        ) : null}
 
         {/* Toolbar */}
         <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
@@ -410,7 +422,18 @@ export function PromptComposer({
           </div>
 
           <div className="flex items-center gap-2">
-            <DictationButton onText={appendDictation} />
+            <DictationButton
+              lang={language === "en" ? "en-US" : "id-ID"}
+              onText={(text) => {
+                setError("");
+                appendDictation(text);
+              }}
+              onInterim={(text) => {
+                if (text) setError("");
+                setInterimSpeech(text);
+              }}
+              onError={(msg) => setError(msg)}
+            />
             <button
               type="submit"
               disabled={loading}

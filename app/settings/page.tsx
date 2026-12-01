@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { IconArrowRight, IconShield } from "@/components/icons";
+import { LogoutButton } from "@/components/LogoutButton";
 import { Reveal, WordReveal } from "@/components/motion/Reveal";
 import { SettingsForm } from "@/components/SettingsForm";
 import { SiteFooter, SiteHeader } from "@/components/SiteChrome";
@@ -66,12 +67,15 @@ export default async function SettingsPage() {
               </div>
               <p className="mt-1 truncate text-sm text-slate-400">{user.email}</p>
             </div>
-            <Link
-              href="/dashboard"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:border-[#35d6ff]/60 hover:text-white"
-            >
-              Dashboard <IconArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-300 transition hover:border-[#35d6ff]/60 hover:text-white"
+              >
+                Dashboard <IconArrowRight className="h-4 w-4" />
+              </Link>
+              <LogoutButton />
+            </div>
           </section>
         </Reveal>
 

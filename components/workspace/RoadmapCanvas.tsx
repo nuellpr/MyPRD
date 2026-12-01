@@ -29,6 +29,10 @@ interface ComputedConnector {
   d: string;
 }
 
+const PAD_X = 36;
+const PAD_TOP = 64;
+const PAD_BOTTOM = 44;
+
 const EDGE_COLOR: Record<RoadmapFlowEdgeTone, string> = {
   failed: "#fb7185",
   done: "#34d399",
@@ -50,17 +54,40 @@ export function RoadmapCanvas({
   const [drawerMode, setDrawerMode] = useState<"preview" | "edit">("preview");
   const [drawerText, setDrawerText] = useState(prd);
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [pan, setPan] = useState({ x: PAD_X, y: PAD_TOP });
   const [dragging, setDragging] = useState(false);
+  const [smoothTransform, setSmoothTransform] = useState(false);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
+  const zoomRef = useRef(zoom);
   const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const dragMovedRef = useRef(false);
+  const smoothTimerRef = useRef<number | null>(null);
+  const fittedKeyRef = useRef<string>("");
   const viewportRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const nodeBoxRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [connectors, setConnectors] = useState<ComputedConnector[]>([]);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    return () => {
+      if (smoothTimerRef.current) window.clearTimeout(smoothTimerRef.current);
+    };
+  }, []);
+
+  const triggerSmooth = useCallback(() => {
+    if (smoothTimerRef.current) window.clearTimeout(smoothTimerRef.current);
+    setSmoothTransform(true);
+    smoothTimerRef.current = window.setTimeout(() => {
+      setSmoothTransform(false);
+      smoothTimerRef.current = null;
+    }, 180);
+  }, []);
 
   const flow = useMemo(
     () => buildRoadmapFlow(projectTitle, prd, tasks),
@@ -85,12 +112,29 @@ export function RoadmapCanvas({
       const tree = treeRef.current;
       const vpW = vp?.clientWidth ?? 900;
       const vpH = vp?.clientHeight ?? 600;
-      const contentW = (tree?.scrollWidth ?? tree?.offsetWidth ?? 900) * z;
-      const contentH = (tree?.scrollHeight ?? tree?.offsetHeight ?? 600) * z;
-      const minX = Math.min(-80, -(contentW - 160));
-      const maxX = Math.max(180, vpW - 160);
-      const minY = Math.min(-80, -(contentH - 140));
-      const maxY = Math.max(140, vpH - 120);
+      const contentW = (tree?.offsetWidth ?? 900) * z;
+      const contentH = (tree?.offsetHeight ?? 500) * z;
+
+      let minX: number;
+      let maxX: number;
+      if (contentW + PAD_X * 2 <= vpW) {
+        minX = PAD_X;
+        maxX = vpW - contentW - PAD_X;
+      } else {
+        minX = vpW - contentW - PAD_X;
+        maxX = PAD_X;
+      }
+
+      let minY: number;
+      let maxY: number;
+      if (contentH + PAD_TOP + PAD_BOTTOM <= vpH) {
+        minY = PAD_TOP;
+        maxY = vpH - contentH - PAD_BOTTOM;
+      } else {
+        minY = vpH - contentH - PAD_BOTTOM;
+        maxY = PAD_TOP;
+      }
+
       return {
         x: Math.round(Math.min(maxX, Math.max(minX, nextX))),
         y: Math.round(Math.min(maxY, Math.max(minY, nextY))),
@@ -99,21 +143,76 @@ export function RoadmapCanvas({
     [zoom],
   );
 
+  const applyZoom = useCallback(
+    (deltaOrValue: number, mode: "delta" | "abs", smooth = false) => {
+      const current = zoomRef.current;
+      const raw = mode === "delta" ? current + deltaOrValue : deltaOrValue;
+      const nextZoom = Math.min(1.5, Math.max(0.45, Number(raw.toFixed(2))));
+      if (smooth) triggerSmooth();
+      setZoom(nextZoom);
+      setPan((prevPan) => clampPan(prevPan.x, prevPan.y, nextZoom));
+    },
+    [clampPan, triggerSmooth],
+  );
+
+  const fitToViewport = useCallback(
+    (animate = true) => {
+      const vp = viewportRef.current;
+      const tree = treeRef.current;
+      if (!vp || !tree) {
+        setZoom(1);
+        setPan({ x: PAD_X, y: PAD_TOP });
+        return;
+      }
+      const vpW = vp.clientWidth;
+      const vpH = vp.clientHeight;
+      const contentW = Math.max(1, tree.offsetWidth);
+      const contentH = Math.max(1, tree.offsetHeight);
+      const nextZoom = Number(
+        Math.min(
+          1,
+          Math.max(0.45, Math.min((vpW - 72) / contentW, (vpH - 112) / contentH)),
+        ).toFixed(2),
+      );
+      const nextX = Math.round((vpW - contentW * nextZoom) / 2);
+      const nextY = Math.round(
+        PAD_TOP + Math.max(0, (vpH - PAD_TOP - PAD_BOTTOM - contentH * nextZoom) / 2),
+      );
+      if (animate) triggerSmooth();
+      setZoom(nextZoom);
+      setPan(clampPan(nextX, nextY, nextZoom));
+    },
+    [clampPan, triggerSmooth],
+  );
+
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
-        const delta = e.deltaY < 0 ? 0.08 : -0.08;
-        setZoom((z) => Math.min(1.5, Math.max(0.45, Number((z + delta).toFixed(2)))));
+        applyZoom(e.deltaY < 0 ? 0.08 : -0.08, "delta", false);
         return;
       }
       setPan((prev) => clampPan(prev.x - e.deltaX, prev.y - e.deltaY));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [clampPan]);
+  }, [applyZoom, clampPan]);
+
+  useEffect(() => {
+    if (flow.totalNodes === 0) return;
+    const fitKey = `${projectTitle}:${flow.columns.length}:${flow.totalNodes}`;
+    if (fittedKeyRef.current === fitKey) return;
+    const raf = window.requestAnimationFrame(() => {
+      const vp = viewportRef.current;
+      const tree = treeRef.current;
+      if (!vp || !tree || vp.clientWidth === 0 || tree.offsetWidth === 0) return;
+      fittedKeyRef.current = fitKey;
+      fitToViewport(false);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [projectTitle, flow.columns.length, flow.totalNodes, fitToViewport]);
 
   useLayoutEffect(() => {
     function computeConnectors() {
@@ -167,6 +266,7 @@ export function RoadmapCanvas({
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
+    setHoveredNodeId(null);
     dragMovedRef.current = false;
     dragOriginRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
   }
@@ -187,30 +287,6 @@ export function RoadmapCanvas({
     }
     setDragging(false);
     dragOriginRef.current = null;
-  }
-
-  function fitToViewport() {
-    const vp = viewportRef.current;
-    const tree = treeRef.current;
-    if (!vp || !tree) {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
-      return;
-    }
-    const vpW = vp.clientWidth;
-    const vpH = vp.clientHeight;
-    const contentW = Math.max(1, tree.scrollWidth || tree.offsetWidth);
-    const contentH = Math.max(1, tree.scrollHeight || tree.offsetHeight);
-    const nextZoom = Number(
-      Math.min(
-        1,
-        Math.max(0.45, Math.min((vpW - 80) / contentW, (vpH - 110) / contentH)),
-      ).toFixed(2),
-    );
-    const nextX = Math.round((vpW - contentW * nextZoom) / 2 - 24);
-    const nextY = Math.round(Math.max(8, (vpH - contentH * nextZoom) / 2 - 28));
-    setZoom(nextZoom);
-    setPan(clampPan(nextX, nextY, nextZoom));
   }
 
   async function saveDrawerPrd() {
@@ -348,7 +424,7 @@ export function RoadmapCanvas({
           <div className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-slate-800/90 bg-[#0d1326]/95 p-1 text-xs text-slate-300 shadow-lg backdrop-blur">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.1).toFixed(2))))}
+              onClick={() => applyZoom(-0.1, "delta", true)}
               aria-label="Zoom out roadmap"
               className="rounded-lg px-2.5 py-1 hover:bg-slate-800 hover:text-white"
             >
@@ -359,7 +435,7 @@ export function RoadmapCanvas({
             </span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+              onClick={() => applyZoom(0.1, "delta", true)}
               aria-label="Zoom in roadmap"
               className="rounded-lg px-2.5 py-1 hover:bg-slate-800 hover:text-white"
             >
@@ -367,7 +443,7 @@ export function RoadmapCanvas({
             </button>
             <button
               type="button"
-              onClick={fitToViewport}
+              onClick={() => fitToViewport(true)}
               className="rounded-lg px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800 hover:text-white"
             >
               Fit
@@ -375,8 +451,9 @@ export function RoadmapCanvas({
             <button
               type="button"
               onClick={() => {
+                triggerSmooth();
                 setZoom(1);
-                setPan({ x: 0, y: 0 });
+                setPan(clampPan(PAD_X, PAD_TOP, 1));
               }}
               className="rounded-lg px-2.5 py-1 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-white"
             >
@@ -386,15 +463,16 @@ export function RoadmapCanvas({
         </div>
 
         {/* Multi-Column Left-to-Right Flow Graph */}
-        <div className="h-full w-full px-8 pt-16 pb-16">
+        <div className="relative h-full w-full">
           <div
             ref={treeRef}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
               transformOrigin: "top left",
+              willChange: "transform",
             }}
             className={`relative inline-flex items-center gap-14 ${
-              dragging ? "" : "transition-transform duration-150"
+              smoothTransform ? "transition-transform duration-150 ease-out" : ""
             }`}
           >
             {/* Dynamic SVG Bezier Connectors with Arrowheads */}
@@ -436,7 +514,6 @@ export function RoadmapCanvas({
                 const isConnected = hoveredNodeId
                   ? c.from === hoveredNodeId || c.to === hoveredNodeId
                   : false;
-                const isDimmed = hoveredNodeId !== null && !isConnected;
                 const stroke =
                   isConnected && c.tone === "default" ? "#7fe3ff" : EDGE_COLOR[c.tone];
                 const markerEnd =
@@ -451,9 +528,8 @@ export function RoadmapCanvas({
                     fill="none"
                     stroke={stroke}
                     strokeWidth={isConnected ? 2.2 : 1.5}
-                    strokeOpacity={isDimmed ? 0.18 : isConnected ? 0.95 : 0.72}
+                    strokeOpacity={isConnected ? 0.98 : 0.65}
                     markerEnd={markerEnd}
-                    className="transition-opacity duration-150"
                   />
                 );
               })}
@@ -488,8 +564,12 @@ export function RoadmapCanvas({
                     else delete nodeBoxRefs.current.root;
                   }}
                   data-interactive="true"
-                  onMouseEnter={() => setHoveredNodeId("root")}
-                  onMouseLeave={() => setHoveredNodeId(null)}
+                  onMouseEnter={() => {
+                    if (!dragging) setHoveredNodeId("root");
+                  }}
+                  onMouseLeave={() => {
+                    if (!dragging) setHoveredNodeId(null);
+                  }}
                   onClick={() => setSelectedNodeId("root")}
                   className={`cursor-pointer rounded-xl border bg-[#0c1224]/95 p-2.5 shadow-xl transition ${
                     selectedNodeId === "root" || hoveredNodeId === "root"
@@ -594,7 +674,9 @@ export function RoadmapCanvas({
                         if (el) nodeBoxRefs.current[node.id] = el;
                         else delete nodeBoxRefs.current[node.id];
                       }}
-                      onHoverChange={(hover) => setHoveredNodeId(hover ? node.id : null)}
+                      onHoverChange={(hover) => {
+                        if (!dragging) setHoveredNodeId(hover ? node.id : null);
+                      }}
                       onSelect={() => setSelectedNodeId(node.id)}
                       onToggleDone={(done) => void onToggleTaskDone(node.id, done)}
                     />
@@ -674,7 +756,7 @@ export function RoadmapCanvas({
               </div>
             ) : null}
 
-            {(selectedNode.kind === "task" || selectedNode.featureTitle) ? (
+            {selectedNode.kind === "task" || selectedNode.featureTitle ? (
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
                 {selectedNode.kind === "task" ? (
                   <button

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { IconBolt, IconLayers, IconSettings, IconShield, IconSparkles, IconUser } from "./icons";
+import { LogoutButton } from "./LogoutButton";
 
 interface NavItem {
   id: string;
@@ -730,35 +731,38 @@ export function GlassySidebar({
 
                   {/* User Footer */}
                   {authed ? (
-                    <Link
-                      href="/settings"
-                      onClick={() => onOpenChange(false)}
-                      className="flex items-center gap-2.5 rounded-2xl px-1.5 py-1 transition hover:bg-white/10"
-                    >
-                      <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-linear-to-br from-amber-300 via-orange-400 to-rose-400 text-xs font-bold text-slate-950">
-                        {user?.avatarUrl ? (
-                          <Image
-                            src={user.avatarUrl}
-                            alt={user.name}
-                            width={32}
-                            height={32}
-                            unoptimized
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          userInitial
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-semibold text-white">
-                          {user?.name || "Akun Builder"}
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        href="/settings"
+                        onClick={() => onOpenChange(false)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl px-1.5 py-1 transition hover:bg-white/10"
+                      >
+                        <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-linear-to-br from-amber-300 via-orange-400 to-rose-400 text-xs font-bold text-slate-950">
+                          {user?.avatarUrl ? (
+                            <Image
+                              src={user.avatarUrl}
+                              alt={user.name}
+                              width={32}
+                              height={32}
+                              unoptimized
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            userInitial
+                          )}
                         </span>
-                        <span className="block truncate text-[10px] text-white/65">
-                          {user?.email || "Pengaturan akun"}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-white">
+                            {user?.name || "Akun Builder"}
+                          </span>
+                          <span className="block truncate text-[10px] text-white/65">
+                            {user?.email || "Pengaturan akun"}
+                          </span>
                         </span>
-                      </span>
-                      <IconSettings className="h-3.5 w-3.5 shrink-0 text-white/70" />
-                    </Link>
+                        <IconSettings className="h-3.5 w-3.5 shrink-0 text-white/70" />
+                      </Link>
+                      <LogoutButton variant="icon" onBeforeLogout={() => onOpenChange(false)} />
+                    </div>
                   ) : (
                     <div className="flex items-center gap-2">
                       <Link

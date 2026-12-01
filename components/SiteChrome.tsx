@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { stackLine, TEMPLATES } from "@/lib/templates";
 import { IconLayers, IconSettings, IconUser } from "./icons";
 import { GlassySidebar } from "./GlassySidebar";
+import { LogoutButton } from "./LogoutButton";
 import { CountUp } from "./motion/CountUp";
 
 export interface HeaderStats {
@@ -336,6 +337,7 @@ export function SiteHeader({
                     <IconSettings className="h-4 w-4" />
                   </Link>
                 </motion.div>
+                <LogoutButton variant="compact" />
                 <motion.div
                   whileHover={reduced ? undefined : { scale: 1.04, y: -1 }}
                   whileTap={reduced ? undefined : { scale: 0.96 }}

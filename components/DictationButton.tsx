@@ -11,25 +11,59 @@ interface SpeechResultEventLike {
   resultIndex: number;
   results: SpeechResultLike[];
 }
+interface SpeechErrorEventLike {
+  error?: string;
+}
 interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
   onresult: ((event: SpeechResultEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: SpeechErrorEventLike) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 function getSpeechRecognition(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as Record<string, unknown>;
-  return (w.SpeechRecognition as SpeechRecognitionCtor) ?? (w.webkitSpeechRecognition as SpeechRecognitionCtor) ?? null;
+  return (
+    (w.SpeechRecognition as SpeechRecognitionCtor) ??
+    (w.webkitSpeechRecognition as SpeechRecognitionCtor) ??
+    null
+  );
 }
 
-export function DictationButton({ onText }: { onText: (text: string) => void }) {
+function mapRecognitionError(code?: string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") {
+    return "Izin mikrofon ditolak. Klik ikon gembok di address bar browser untuk mengizinkan mikrofon, lalu coba lagi.";
+  }
+  if (code === "audio-capture") {
+    return "Mikrofon tidak terdeteksi. Pastikan mikrofon terhubung dan tidak sedang dipakai aplikasi lain.";
+  }
+  if (code === "no-speech") {
+    return "Suara belum terdengar. Coba bicara lebih dekat ke mikrofon.";
+  }
+  if (code === "network") {
+    return "Layanan dikte suara browser gagal terhubung (sering diblokir di Edge/Brave — coba pakai Google Chrome atau cek koneksi).";
+  }
+  return "Dikte suara gagal dimulai. Coba lagi atau gunakan Google Chrome.";
+}
+
+export function DictationButton({
+  onText,
+  onInterim,
+  onError,
+  lang = "id-ID",
+}: {
+  onText: (text: string) => void;
+  onInterim?: (text: string) => void;
+  onError?: (message: string) => void;
+  lang?: string;
+}) {
   const supported = useSyncExternalStore(
     () => () => {},
     () => getSpeechRecognition() !== null,
@@ -37,10 +71,20 @@ export function DictationButton({ onText }: { onText: (text: string) => void }) 
   );
   const [listening, setListening] = useState(false);
   const recognizerRef = useRef<SpeechRecognitionLike | null>(null);
+  const manualStopRef = useRef(false);
+  const flushedOnStopRef = useRef(false);
+  const startingRef = useRef(false);
+  const interimRef = useRef("");
+  const langFallbackTriedRef = useRef(false);
+
   const onTextRef = useRef(onText);
+  const onInterimRef = useRef(onInterim);
+  const onErrorRef = useRef(onError);
 
   useEffect(() => {
     onTextRef.current = onText;
+    onInterimRef.current = onInterim;
+    onErrorRef.current = onError;
   });
 
   useEffect(() => {
@@ -53,47 +97,151 @@ export function DictationButton({ onText }: { onText: (text: string) => void }) 
     };
   }, []);
 
-  if (!supported) return null;
-
-  function toggle() {
-    if (listening) {
-      try {
-        recognizerRef.current?.stop();
-      } finally {
-        setListening(false);
-      }
-      return;
+  function flushInterim(): boolean {
+    const pending = interimRef.current.trim();
+    interimRef.current = "";
+    onInterimRef.current?.("");
+    if (pending) {
+      onTextRef.current(pending);
+      return true;
     }
+    return false;
+  }
+
+  function startRecognition(targetLang: string) {
     const Ctor = getSpeechRecognition();
     if (!Ctor) return;
     const rec = new Ctor();
-    rec.lang = "id-ID";
+    rec.lang = targetLang;
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true;
+
     rec.onresult = (event) => {
       let finalText = "";
+      let interimText = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) finalText += event.results[i][0].transcript;
+        const piece = event.results[i][0]?.transcript ?? "";
+        if (event.results[i].isFinal) finalText += piece;
+        else interimText += piece;
       }
-      const cleaned = finalText.trim();
-      if (cleaned) onTextRef.current(cleaned);
+
+      if (finalText.trim()) {
+        if (manualStopRef.current && flushedOnStopRef.current) {
+          flushedOnStopRef.current = false;
+        } else {
+          onTextRef.current(finalText.trim());
+        }
+        interimRef.current = "";
+        onInterimRef.current?.("");
+      }
+
+      const cleanedInterim = interimText.trim();
+      interimRef.current = cleanedInterim;
+      onInterimRef.current?.(cleanedInterim);
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
+
+    rec.onerror = (event) => {
+      const code = event?.error;
+      if (manualStopRef.current && code === "aborted") {
+        return;
+      }
+      if (
+        code === "language-not-supported" &&
+        !langFallbackTriedRef.current &&
+        targetLang !== "en-US"
+      ) {
+        langFallbackTriedRef.current = true;
+        recognizerRef.current = null;
+        startRecognition("en-US");
+        return;
+      }
+      onErrorRef.current?.(mapRecognitionError(code));
+      flushInterim();
+      recognizerRef.current = null;
+      setListening(false);
+    };
+
+    rec.onend = () => {
+      flushInterim();
+      recognizerRef.current = null;
+      setListening(false);
+    };
+
     recognizerRef.current = rec;
     try {
       rec.start();
       setListening(true);
     } catch {
+      onErrorRef.current?.("Dikte suara gagal dimulai. Coba lagi atau gunakan Google Chrome.");
+      recognizerRef.current = null;
       setListening(false);
+    }
+  }
+
+  async function toggle() {
+    if (listening) {
+      manualStopRef.current = true;
+      try {
+        recognizerRef.current?.stop();
+      } finally {
+        flushedOnStopRef.current = flushInterim();
+        setListening(false);
+      }
+      return;
+    }
+
+    if (startingRef.current) return;
+
+    if (!supported) {
+      onErrorRef.current?.(
+        "Browser ini belum mendukung dikte suara. Gunakan Google Chrome atau Edge versi terbaru.",
+      );
+      return;
+    }
+
+    onErrorRef.current?.("");
+    manualStopRef.current = false;
+    flushedOnStopRef.current = false;
+    langFallbackTriedRef.current = false;
+    startingRef.current = true;
+
+    try {
+      if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach((track) => track.stop());
+        } catch (err) {
+          const name = err instanceof Error ? err.name : "";
+          if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+            onErrorRef.current?.(
+              "Izin mikrofon ditolak. Klik ikon gembok di address bar untuk mengizinkan mikrofon, lalu coba lagi.",
+            );
+          } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+            onErrorRef.current?.("Mikrofon tidak ditemukan di perangkat ini.");
+          } else if (name === "NotReadableError") {
+            onErrorRef.current?.("Mikrofon sedang dipakai aplikasi lain.");
+          } else {
+            onErrorRef.current?.("Tidak dapat mengakses mikrofon perangkat.");
+          }
+          return;
+        }
+      }
+
+      startRecognition(lang);
+    } finally {
+      startingRef.current = false;
     }
   }
 
   return (
     <button
       type="button"
-      onClick={toggle}
-      title={listening ? "Berhenti mendengarkan" : "Bicara — isi ide dengan suara (Bahasa Indonesia)"}
+      onClick={() => void toggle()}
+      title={
+        listening
+          ? "Berhenti mendengarkan"
+          : `Bicara — isi ide dengan suara (${lang === "en-US" ? "English" : "Bahasa Indonesia"})`
+      }
       aria-label={listening ? "Berhenti mendengarkan" : "Bicara"}
       aria-pressed={listening}
       className={`relative grid h-9 w-9 place-items-center rounded-full border transition ${
