@@ -1,14 +1,12 @@
 import { createUser } from "@/lib/auth";
+import { buildOtpVerificationEmail } from "@/lib/auth-email";
 import { getDb } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { assertNotLocked } from "@/lib/lockout";
 import { issueOtp, otpLockoutKey } from "@/lib/otp";
-import { errorToResponse, jsonOk, readJson } from "@/lib/http";
+import { errorToResponse, jsonOk, publicOrigin, readJson } from "@/lib/http";
 import { AUTH_RATE_LIMIT, clientIp, rateLimit } from "@/lib/rate-limit";
 import { sanitizeUserText } from "@/lib/safety";
-
-const otpHtml = (code: string) =>
-  `<p>Kode verifikasi MyPRD kamu: <strong style="font-size:24px;letter-spacing:6px">${code}</strong></p><p>Berlaku 10 menit. Jangan bagikan kode ini ke siapa pun.</p>`;
 
 export async function POST(request: Request) {
   try {
@@ -34,11 +32,19 @@ export async function POST(request: Request) {
     });
 
     const code = issueOtp(user.email, "register", user.id);
+    const mail = buildOtpVerificationEmail({
+      email: user.email,
+      code,
+      kind: "register",
+      origin: publicOrigin(request),
+      ip,
+      userAgent: request.headers.get("user-agent") ?? "",
+    });
     try {
       await sendEmail({
         to: user.email,
-        subject: "Verifikasi email MyPRD",
-        html: otpHtml(code),
+        subject: mail.subject,
+        html: mail.html,
       });
     } catch (error) {
       getDb().prepare("DELETE FROM users WHERE id = ?").run(user.id);

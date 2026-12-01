@@ -1,6 +1,7 @@
 import { AuthError, authenticate, setPending2faCookie, setSessionCookie, toPublicUser } from "@/lib/auth";
+import { buildOtpVerificationEmail } from "@/lib/auth-email";
 import { sendEmail } from "@/lib/email";
-import { errorToResponse, jsonError, jsonOk, readJson } from "@/lib/http";
+import { errorToResponse, jsonError, jsonOk, publicOrigin, readJson } from "@/lib/http";
 import { assertNotLocked, clearLockout, recordFailedAttempt } from "@/lib/lockout";
 import { issueOtp, otpLockoutKey } from "@/lib/otp";
 import { AUTH_RATE_LIMIT, clientIp, rateLimit } from "@/lib/rate-limit";
@@ -49,11 +50,15 @@ export async function POST(request: Request) {
       let devCode: string | undefined;
       if (method === "email") {
         const code = issueOtp(user.email, "2fa", user.id);
-        await sendEmail({
-          to: user.email,
-          subject: "Kode 2FA masuk MyPRD",
-          html: `<p>Kode verifikasi 2FA MyPRD kamu: <strong style="font-size:24px;letter-spacing:6px">${code}</strong></p><p>Berlaku 10 menit. Jangan bagikan kode ini ke siapa pun.</p>`,
+        const mail = buildOtpVerificationEmail({
+          email: user.email,
+          code,
+          kind: "2fa_login",
+          origin: publicOrigin(request),
+          ip,
+          userAgent: request.headers.get("user-agent") ?? "",
         });
+        await sendEmail({ to: user.email, subject: mail.subject, html: mail.html });
         if (process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY) {
           devCode = code;
         }

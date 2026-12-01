@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildFeatureTree, type FeatureNode } from "@/lib/roadmap";
 import type { ParsedTask, TaskStatus } from "@/lib/tasks";
 import { IconCheck } from "../icons";
@@ -35,12 +35,49 @@ export function RoadmapCanvas({
   const [dragging, setDragging] = useState(false);
 
   const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const rootCardRef = useRef<HTMLDivElement>(null);
   const featureCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [connectors, setConnectors] = useState<{ d: string; id: string }[]>([]);
 
   const features: FeatureNode[] = useMemo(() => buildFeatureTree(prd, tasks), [prd, tasks]);
+
+  const clampPan = useCallback(
+    (nextX: number, nextY: number, z = zoom) => {
+      const vp = viewportRef.current;
+      const tree = treeRef.current;
+      const vpW = vp?.clientWidth ?? 900;
+      const vpH = vp?.clientHeight ?? 600;
+      const contentW = (tree?.offsetWidth ?? 700) * z;
+      const contentH = (tree?.offsetHeight ?? 600) * z;
+      const minX = Math.min(-60, -(contentW - 140));
+      const maxX = Math.max(180, vpW - 160);
+      const minY = Math.min(-60, -(contentH - 140));
+      const maxY = Math.max(140, vpH - 120);
+      return {
+        x: Math.round(Math.min(maxX, Math.max(minX, nextX))),
+        y: Math.round(Math.min(maxY, Math.max(minY, nextY))),
+      };
+    },
+    [zoom],
+  );
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const delta = e.deltaY < 0 ? 0.08 : -0.08;
+        setZoom((z) => Math.min(1.5, Math.max(0.55, Number((z + delta).toFixed(2)))));
+        return;
+      }
+      setPan((prev) => clampPan(prev.x - e.deltaX, prev.y - e.deltaY));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [clampPan]);
 
   useLayoutEffect(() => {
     function computeConnectors() {
@@ -89,19 +126,25 @@ export function RoadmapCanvas({
     if ((e.target as HTMLElement).closest("button, a, input, textarea, label, [data-interactive]")) {
       return;
     }
+    e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     dragOriginRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragging || !dragOriginRef.current) return;
-    setPan({
-      x: dragOriginRef.current.panX + (e.clientX - dragOriginRef.current.x),
-      y: dragOriginRef.current.panY + (e.clientY - dragOriginRef.current.y),
-    });
+    setPan(
+      clampPan(
+        dragOriginRef.current.panX + (e.clientX - dragOriginRef.current.x),
+        dragOriginRef.current.panY + (e.clientY - dragOriginRef.current.y),
+      ),
+    );
   }
 
-  function stopDrag() {
+  function stopDrag(e?: React.PointerEvent<HTMLDivElement>) {
+    if (e && e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     setDragging(false);
     dragOriginRef.current = null;
   }
@@ -169,7 +212,7 @@ export function RoadmapCanvas({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3.5 [scrollbar-gutter:stable]">
             {drawerMode === "edit" ? (
               <div className="flex h-full flex-col gap-2">
                 <textarea
@@ -195,27 +238,22 @@ export function RoadmapCanvas({
 
       {/* Right Interactive Dot-Grid Mindmap */}
       <div
+        ref={viewportRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={stopDrag}
-        onPointerLeave={stopDrag}
-        onWheel={(e) => {
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.08 : -0.08;
-            setZoom((z) => Math.min(1.5, Math.max(0.55, Number((z + delta).toFixed(2)))));
-          }
-        }}
+        onPointerCancel={stopDrag}
         style={{
           backgroundImage: "radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px)",
           backgroundSize: "22px 22px",
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
         }}
-        className={`relative min-w-0 flex-1 overflow-auto bg-[#060912] ${
-          dragging ? "cursor-grabbing select-none" : "cursor-grab"
+        className={`relative min-w-0 flex-1 overflow-hidden overscroll-none select-none bg-[#060912] ${
+          dragging ? "cursor-grabbing" : "cursor-grab"
         }`}
       >
         {/* Top Floating Controls */}
-        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 p-3 pointer-events-none">
+        <div className="absolute top-3 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
           <div className="flex items-center gap-2 pointer-events-auto">
             {!drawerOpen ? (
               <button
@@ -265,14 +303,14 @@ export function RoadmapCanvas({
         </div>
 
         {/* Mindmap Tree Container */}
-        <div className="min-w-[540px] p-4 pt-1">
+        <div className="min-w-[540px] px-5 pt-14 pb-14">
           <div
             ref={treeRef}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
               transformOrigin: "top left",
             }}
-            className="relative flex items-start gap-8 transition-transform duration-75"
+            className={`relative flex items-start gap-8 ${dragging ? "" : "transition-transform duration-150"}`}
           >
             {/* Dynamic SVG Curved Connectors */}
             <svg

@@ -1,23 +1,59 @@
 import {
   clearPending2faSetupCookie,
+  getUserTotpSecret,
   readPending2faSetupCookie,
   requireUser,
   setPending2faSetupCookie,
   setTwoFactorConfig,
   toPublicUser,
 } from "@/lib/auth";
-import { verifyPassword } from "@/lib/crypto";
+import { buildOtpVerificationEmail } from "@/lib/auth-email";
 import { sendEmail } from "@/lib/email";
-import { errorToResponse, jsonError, jsonOk, readJson } from "@/lib/http";
+import { errorToResponse, jsonError, jsonOk, publicOrigin, readJson } from "@/lib/http";
 import { assertNotLocked } from "@/lib/lockout";
 import { issueOtp, otpLockoutKey, verifyOtp, verifyTotpAttempt } from "@/lib/otp";
+import { clientIp } from "@/lib/rate-limit";
 import { buildOtpAuthUri, formatTotpSecret, generateTotpSecret, renderTotpQrDataUrl } from "@/lib/totp";
 
-/** POST: Mulai aktivasi 2FA dengan mengirim kode email atau membuat QR/kunci TOTP. */
+/** POST: Mulai aktivasi 2FA atau kirim kode konfirmasi penonaktifan 2FA. */
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
-    const body = await readJson<{ method?: unknown }>(request);
+    const body = await readJson<{ method?: unknown; action?: unknown }>(request);
+    const ip = clientIp(request);
+    const origin = publicOrigin(request);
+    const userAgent = request.headers.get("user-agent") ?? "";
+
+    if (body.action === "disable") {
+      if (user.two_factor_enabled !== 1) {
+        return jsonError("2FA belum diaktifkan pada akun ini.", 400);
+      }
+      assertNotLocked(otpLockoutKey(user.email, "2fa"), "Verifikasi 2FA");
+      const activeMethod = user.two_factor_method === "totp" && user.two_factor_secret_enc ? "totp" : "email";
+      if (activeMethod === "totp") {
+        return jsonOk({ action: "disable", method: "totp" });
+      }
+      const code = issueOtp(user.email, "2fa", user.id);
+      const mail = buildOtpVerificationEmail({
+        email: user.email,
+        code,
+        kind: "2fa_disable",
+        origin,
+        ip,
+        userAgent,
+      });
+      await sendEmail({ to: user.email, subject: mail.subject, html: mail.html });
+      const response: { action: "disable"; method: "email"; email: string; devCode?: string } = {
+        action: "disable",
+        method: "email",
+        email: user.email,
+      };
+      if (process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY) {
+        response.devCode = code;
+      }
+      return jsonOk(response);
+    }
+
     const method = body.method === "totp" ? "totp" : body.method === "email" ? "email" : null;
     if (!method) {
       return jsonError('Pilih metode 2FA ("email" atau "totp").', 400);
@@ -28,11 +64,15 @@ export async function POST(request: Request) {
     if (method === "email") {
       await clearPending2faSetupCookie();
       const code = issueOtp(user.email, "2fa", user.id);
-      await sendEmail({
-        to: user.email,
-        subject: "Kode aktivasi 2FA MyPRD",
-        html: `<p>Kode verifikasi untuk mengaktifkan 2FA MyPRD kamu: <strong style="font-size:24px;letter-spacing:6px">${code}</strong></p><p>Berlaku 10 menit. Jangan bagikan kode ini ke siapa pun.</p>`,
+      const mail = buildOtpVerificationEmail({
+        email: user.email,
+        code,
+        kind: "2fa_enable",
+        origin,
+        ip,
+        userAgent,
       });
+      await sendEmail({ to: user.email, subject: mail.subject, html: mail.html });
       const response: { method: "email"; email: string; devCode?: string } = {
         method: "email",
         email: user.email,
@@ -58,21 +98,32 @@ export async function POST(request: Request) {
   }
 }
 
-/** PATCH: Konfirmasi aktivasi 2FA dengan kode 6 digit, atau nonaktifkan 2FA. */
+/** PATCH: Konfirmasi aktivasi atau penonaktifan 2FA dengan kode autentikasi 6 digit. */
 export async function PATCH(request: Request) {
   try {
     const user = await requireUser();
-    const body = await readJson<{ enabled?: unknown; method?: unknown; code?: unknown; password?: unknown }>(request);
+    const body = await readJson<{ enabled?: unknown; method?: unknown; code?: unknown }>(request);
     if (typeof body.enabled !== "boolean") {
       return jsonError("Status 2FA harus bernilai true atau false.", 400);
     }
 
+    const code = typeof body.code === "string" ? body.code.trim() : "";
+
     if (!body.enabled) {
-      if (user.password_hash) {
-        const password = typeof body.password === "string" ? body.password : "";
-        if (!password || !verifyPassword(password, user.password_hash)) {
-          return jsonError("Password konfirmasi salah.", 401);
+      if (user.two_factor_enabled !== 1) {
+        return jsonError("2FA memang sudah nonaktif.", 400);
+      }
+      if (!/^\d{6}$/.test(code)) {
+        return jsonError("Masukkan kode autentikasi 6 digit untuk menonaktifkan 2FA.", 400);
+      }
+      if (user.two_factor_method === "totp" && user.two_factor_secret_enc) {
+        const secret = getUserTotpSecret(user);
+        if (!secret) {
+          return jsonError("Konfigurasi autentikator tidak valid.", 400);
         }
+        verifyTotpAttempt(user.email, secret, code);
+      } else {
+        verifyOtp(user.email, "2fa", code);
       }
       await clearPending2faSetupCookie();
       const updated = setTwoFactorConfig(user.id, { enabled: false });
@@ -84,7 +135,6 @@ export async function PATCH(request: Request) {
     if (!method) {
       return jsonError('Metode 2FA harus "email" atau "totp".', 400);
     }
-    const code = typeof body.code === "string" ? body.code.trim() : "";
     if (!/^\d{6}$/.test(code)) {
       return jsonError("Masukkan kode autentikasi 6 digit.", 400);
     }

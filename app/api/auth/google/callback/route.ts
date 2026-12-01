@@ -1,4 +1,5 @@
 import { AuthError, findUserByEmail, setPending2faCookie, setSessionCookie } from "@/lib/auth";
+import { buildOtpVerificationEmail } from "@/lib/auth-email";
 import { sendEmail } from "@/lib/email";
 import { errorToResponse, publicOrigin } from "@/lib/http";
 import { assertNotLocked } from "@/lib/lockout";
@@ -11,12 +12,15 @@ import {
   googleRedirectUri,
   verifyOAuthState,
 } from "@/lib/oauth";
+import { clientIp } from "@/lib/rate-limit";
 import { findOrCreateOAuthUser } from "@/lib/repo";
 
 /** Callback Google: tukar code → profil. Akun baru wajib verifikasi OTP dulu. */
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const origin = publicOrigin(request);
+  const ip = clientIp(request);
+  const userAgent = request.headers.get("user-agent") ?? "";
   const fail = () => Response.redirect(`${origin}/login?oauth=gagal`, 302);
   try {
     if (!googleConfigured() || url.searchParams.get("error")) return fail();
@@ -32,11 +36,15 @@ export async function GET(request: Request) {
 
     if (isNew) {
       const otp = issueOtp(user.email, "google", user.id);
-      await sendEmail({
-        to: user.email,
-        subject: "Verifikasi email MyPRD",
-        html: `<p>Kode verifikasi MyPRD kamu: <strong style="font-size:24px;letter-spacing:6px">${otp}</strong></p><p>Berlaku 10 menit. Jangan bagikan kode ini ke siapa pun.</p>`,
+      const mail = buildOtpVerificationEmail({
+        email: user.email,
+        code: otp,
+        kind: "google",
+        origin,
+        ip,
+        userAgent,
       });
+      await sendEmail({ to: user.email, subject: mail.subject, html: mail.html });
       const params = new URLSearchParams({ email: user.email, purpose: "google" });
       if (process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY) params.set("devCode", otp);
       return Response.redirect(`${origin}/verifikasi-otp?${params}`, 302);
@@ -57,11 +65,15 @@ export async function GET(request: Request) {
         throw err;
       }
       if (method === "email" && otp) {
-        await sendEmail({
-          to: user.email,
-          subject: "Kode 2FA masuk MyPRD",
-          html: `<p>Kode verifikasi 2FA MyPRD kamu: <strong style="font-size:24px;letter-spacing:6px">${otp}</strong></p><p>Berlaku 10 menit. Jangan bagikan kode ini ke siapa pun.</p>`,
+        const mail = buildOtpVerificationEmail({
+          email: user.email,
+          code: otp,
+          kind: "2fa_login",
+          origin,
+          ip,
+          userAgent,
         });
+        await sendEmail({ to: user.email, subject: mail.subject, html: mail.html });
       }
       await setPending2faCookie(user.id, user.email);
       const params = new URLSearchParams({

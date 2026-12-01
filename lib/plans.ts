@@ -40,7 +40,6 @@ export const PLANS: Record<PlanId, Plan> = {
     unlimited: false,
     features: [
       "25 generate PRD per bulan",
-      "Akses model AI GPT-6.2 Astra",
       "Export markdown + PDF",
       "Riwayat project tanpa batas",
     ],
@@ -53,7 +52,6 @@ export const PLANS: Record<PlanId, Plan> = {
     unlimited: true,
     features: [
       "Generate PRD tak terbatas",
-      "Akses model AI GPT-6.2 Astra prioritas",
       "Export markdown + PDF",
       "Priority support",
     ],

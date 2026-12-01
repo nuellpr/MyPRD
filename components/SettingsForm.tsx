@@ -99,7 +99,8 @@ export function SettingsForm({
   const [tfaSetupData, setTfaSetupData] = useState<TwoFactorSetupPayload | null>(null);
   const [tfaCode, setTfaCode] = useState("");
   const [tfaSecretCopied, setTfaSecretCopied] = useState(false);
-  const [tfaPassword, setTfaPassword] = useState("");
+  const [tfaDisableCode, setTfaDisableCode] = useState("");
+  const [tfaDisableDevCode, setTfaDisableDevCode] = useState("");
   const [tfaConfirmDisable, setTfaConfirmDisable] = useState(false);
   const [tfaBusy, setTfaBusy] = useState(false);
   const [tfaMessage, setTfaMessage] = useState("");
@@ -243,7 +244,38 @@ export function SettingsForm({
     }
   }
 
-  async function disableTwoFactor(password?: string) {
+  async function startDisableTwoFactor() {
+    setTfaBusy(true);
+    setTfaError("");
+    setTfaMessage("");
+    setTfaDisableCode("");
+    setTfaDisableDevCode("");
+    try {
+      const res = await fetch("/api/settings/2fa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "disable" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        method?: string;
+        devCode?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Gagal memulai penonaktifan 2FA.");
+      setTfaConfirmDisable(true);
+      if (data.devCode) setTfaDisableDevCode(data.devCode);
+      if (data.method === "email") {
+        setTfaMessage("Kode konfirmasi 6 digit sudah dikirim ke emailmu.");
+      }
+    } catch (err) {
+      setTfaError(err instanceof Error ? err.message : "Gagal memulai penonaktifan 2FA.");
+    } finally {
+      setTfaBusy(false);
+    }
+  }
+
+  async function disableTwoFactor(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setTfaBusy(true);
     setTfaError("");
     setTfaMessage("");
@@ -251,7 +283,7 @@ export function SettingsForm({
       const res = await fetch("/api/settings/2fa", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: false, password }),
+        body: JSON.stringify({ enabled: false, code: tfaDisableCode }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Gagal menonaktifkan 2FA.");
@@ -259,7 +291,8 @@ export function SettingsForm({
       setTwoFactorMethod("email");
       setTfaSetupData(null);
       setTfaConfirmDisable(false);
-      setTfaPassword("");
+      setTfaDisableCode("");
+      setTfaDisableDevCode("");
       setTfaMessage("2FA dinonaktifkan.");
       router.refresh();
     } catch (err) {
@@ -527,13 +560,7 @@ export function SettingsForm({
                 type="button"
                 disabled={tfaBusy}
                 onClick={() => {
-                  if (!hasPassword) {
-                    void disableTwoFactor();
-                  } else {
-                    setTfaConfirmDisable(true);
-                    setTfaError("");
-                    setTfaMessage("");
-                  }
+                  void startDisableTwoFactor();
                 }}
                 className="rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200 disabled:opacity-50"
               >
@@ -704,45 +731,71 @@ export function SettingsForm({
             </form>
           ) : null}
 
-          {tfaConfirmDisable && twoFactorEnabled && hasPassword ? (
+          {tfaConfirmDisable && twoFactorEnabled ? (
             <form
               onSubmit={(e) => {
-                e.preventDefault();
-                void disableTwoFactor(tfaPassword);
+                void disableTwoFactor(e);
               }}
-              className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#060912]/70 p-4 sm:flex-row sm:items-end"
+              className="mt-4 space-y-3 rounded-xl border border-slate-800 bg-[#060912]/70 p-4"
             >
-              <div className="flex-1">
-                <label htmlFor="tfa-disable-password" className="mb-1.5 block text-xs font-medium text-slate-400">
-                  Masukkan password akun untuk menonaktifkan 2FA
+              <div>
+                <label htmlFor="tfa-disable-code" className="mb-1.5 block text-xs font-medium text-slate-400">
+                  {twoFactorMethod === "totp"
+                    ? "Masukkan kode 6 digit dari aplikasi Authenticator untuk menonaktifkan 2FA"
+                    : "Masukkan kode 6 digit yang dikirim ke emailmu untuk menonaktifkan 2FA"}
                 </label>
-                <input
-                  id="tfa-disable-password"
-                  type="password"
-                  required
-                  value={tfaPassword}
-                  onChange={(e) => setTfaPassword(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={tfaBusy}
-                  className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
-                >
-                  {tfaBusy ? "Memproses..." : "Konfirmasi"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTfaConfirmDisable(false);
-                    setTfaPassword("");
-                  }}
-                  className="rounded-xl border border-slate-700 px-3 py-2.5 text-xs text-slate-300 hover:text-white"
-                >
-                  Batal
-                </button>
+                {tfaDisableDevCode ? (
+                  <p className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+                    Mode dev — kode verifikasi: <span className="font-mono font-semibold">{tfaDisableDevCode}</span>
+                  </p>
+                ) : null}
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="tfa-disable-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    required
+                    placeholder="123456"
+                    value={tfaDisableCode}
+                    onChange={(e) => setTfaDisableCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    className={`${inputClass} font-mono tracking-[0.25em]`}
+                  />
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {twoFactorMethod === "email" ? (
+                      <button
+                        type="button"
+                        disabled={tfaBusy}
+                        onClick={() => void startDisableTwoFactor()}
+                        className="rounded-xl border border-slate-700 px-3 py-2.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white disabled:opacity-50"
+                      >
+                        Kirim ulang
+                      </button>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={tfaBusy || tfaDisableCode.length !== 6}
+                      className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                    >
+                      {tfaBusy ? "Memproses..." : "Konfirmasi Nonaktifkan"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTfaConfirmDisable(false);
+                        setTfaDisableCode("");
+                        setTfaDisableDevCode("");
+                        setTfaError("");
+                        setTfaMessage("");
+                      }}
+                      className="rounded-xl border border-slate-700 px-3 py-2.5 text-xs text-slate-300 hover:text-white"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
               </div>
             </form>
           ) : null}

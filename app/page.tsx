@@ -65,20 +65,24 @@ const FEATURES = [
 
 const FAQ = [
   {
-    q: "Apakah saya butuh API key AI sendiri?",
-    a: "Untuk mencoba, tidak. Ada mode demo bawaan (provider mock) yang membuat PRD contoh tanpa API key. Untuk hasil sungguhan, admin server mengisi API key provider di .env.local lalu user memilih modelnya.",
+    q: "Bagaimana cara kerja MyPRD?",
+    a: "Cukup ceritakan ide aplikasimu atau pilih starter kit template. Wizard AI kami akan mengajukan beberapa pertanyaan singkat, lalu menyusun PRD lengkap 12 bagian (fitur utama, user flow, diagram Mermaid, database schema, dan task breakdown).",
   },
   {
-    q: "PRD-nya bisa langsung dipakai di Claude Code atau Cursor?",
-    a: "Ya. Bagian Task Breakdown dibuat dengan format yang bisa langsung ditempel: id task, file yang disarankan, dependency, dan kompleksitas S/M/L.",
+    q: "Apakah PRD-nya bisa langsung dipakai di Cursor, Antigravity, atau Claude Code?",
+    a: "Ya. Klik tombol Implemen di workspace untuk menyalin prompt lengkap berisi arsitektur, dependensi task, dan Live Sync webhook agar progres coding agent langsung terupdate ke Roadmap dan Kanban MyPRD.",
   },
   {
-    q: "Apakah data ide saya aman?",
-    a: "Isi percakapan dan PRD disimpan terenkripsi di database, dan setiap project hanya bisa diakses pemiliknya (setiap query difilter by user).",
+    q: "Berapa kuota paket Free, Starter, dan Pro?",
+    a: "Paket Free mendapat 5 generate PRD per bulan untuk mencoba gratis. Paket Starter (Rp49.000/bulan) mendapat 25 PRD/bulan plus export PDF, sedangkan Paket Pro (Rp149.000/bulan) mendapat generate PRD tak terbatas.",
   },
   {
-    q: "Bisa export ke PDF?",
-    a: "Bisa. Paket Starter/Pro punya tombol .pdf yang mengunduh PRD sebagai dokumen PDF rapi. Paket Free bisa memakai tombol Cetak di browser.",
+    q: "Apakah data ide dan akun saya aman?",
+    a: "Isi chat dan PRD dienkripsi menggunakan AES-256-GCM dan terisolasi per akun pemilik. Akun juga dilindungi 2FA (Aplikasi Autentikator atau OTP Email) serta kunci otomatis 24 jam setelah 5 kali percobaan gagal.",
+  },
+  {
+    q: "Format apa saja yang bisa di-export dari MyPRD?",
+    a: "Kamu bisa mengunduh PRD dalam format Markdown (.md), daftar tugas (tasks.md / tasks.json), maupun dokumen PDF rapi langsung dari workspace.",
   },
 ];
 

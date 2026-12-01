@@ -1,16 +1,25 @@
 import { findUserByEmail, readPending2faCookie } from "@/lib/auth";
+import { buildOtpVerificationEmail, type OtpEmailKind } from "@/lib/auth-email";
 import { sendEmail } from "@/lib/email";
-import { errorToResponse, jsonError, jsonOk, readJson } from "@/lib/http";
+import { errorToResponse, jsonError, jsonOk, publicOrigin, readJson } from "@/lib/http";
 import { assertNotLocked } from "@/lib/lockout";
 import { issueOtp, otpLockoutKey, type OtpPurpose } from "@/lib/otp";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 const RESEND_RATE = { limit: 5, windowMs: 15 * 60 * 1000 };
 
+const PURPOSE_TO_KIND: Record<OtpPurpose, OtpEmailKind> = {
+  register: "register",
+  google: "google",
+  reset: "reset",
+  "2fa": "2fa_login",
+};
+
 /** Kirim ulang kode OTP untuk register, google, reset, atau 2FA. */
 export async function POST(request: Request) {
   try {
-    const limited = rateLimit(`resend:${clientIp(request)}`, RESEND_RATE.limit, RESEND_RATE.windowMs);
+    const ip = clientIp(request);
+    const limited = rateLimit(`resend:${ip}`, RESEND_RATE.limit, RESEND_RATE.windowMs);
     if (!limited.allowed) return jsonOk({ ok: true });
 
     const body = await readJson<{ email?: unknown; purpose?: unknown }>(request);
@@ -37,23 +46,19 @@ export async function POST(request: Request) {
     if (purpose !== "reset" && purpose !== "2fa" && user.email_verified !== 0) return jsonOk({ ok: true });
 
     const code = issueOtp(user.email, purpose, user.id);
-    const subject =
-      purpose === "reset"
-        ? "Kode reset password MyPRD"
-        : purpose === "2fa"
-          ? "Kode 2FA masuk MyPRD"
-          : "Verifikasi email MyPRD";
-    const heading =
-      purpose === "reset"
-        ? "Kode reset password MyPRD kamu:"
-        : purpose === "2fa"
-          ? "Kode verifikasi 2FA MyPRD kamu:"
-          : "Kode verifikasi MyPRD kamu:";
+    const mail = buildOtpVerificationEmail({
+      email: user.email,
+      code,
+      kind: PURPOSE_TO_KIND[purpose],
+      origin: publicOrigin(request),
+      ip,
+      userAgent: request.headers.get("user-agent") ?? "",
+    });
     try {
       await sendEmail({
         to: user.email,
-        subject,
-        html: `<p>${heading} <strong style="font-size:24px;letter-spacing:6px">${code}</strong></p><p>Berlaku 10 menit. Jangan bagikan kode ini ke siapa pun.</p>`,
+        subject: mail.subject,
+        html: mail.html,
       });
     } catch {
       // Jangan bocorkan kegagalan pengiriman ke klien (anti enumerasi).

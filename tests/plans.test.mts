@@ -13,6 +13,10 @@ test("PLANS punya minimal 3 tier sesuai PRD (free/starter/pro)", () => {
   assert.equal(PLANS.starter.unlimited, false);
   assert.equal(PLANS.pro.priceIdr, 149000);
   assert.equal(PLANS.pro.unlimited, true);
+  assert.equal(
+    PLANS.starter.features.concat(PLANS.pro.features).some((f) => /GPT-6\.2/i.test(f)),
+    false,
+  );
 });
 
 test("kuota free tier mengikuti env FREE_MONTHLY_QUOTA", () => {
