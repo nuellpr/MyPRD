@@ -333,15 +333,6 @@ main { animation: page-in 0.45s ease-out both; }
   animation: drift-b 20s ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
 /* Prose sederhana untuk preview markdown PRD (tanpa plugin typography). */
 .prd-preview h1 {
   font-size: 1.5rem;
@@ -505,11 +496,4 @@ main { animation: page-in 0.45s ease-out both; }
 
 .qris-scanline {
   animation: qris-scan 2.8s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .qris-scanline {
-    animation: none;
-    display: none;
-  }
 }

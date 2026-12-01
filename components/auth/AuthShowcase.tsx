@@ -1,8 +1,9 @@
 "use client";
 
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { AnimatePresence, motion, useMotionValue, useSpring } from "motion/react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import { useReducedMotion } from "@/components/motion/MotionProvider";
 
 const TAGLINES = [
   "Ide → PRD → Task, dalam hitungan menit",
@@ -86,66 +87,82 @@ export function AuthShowcase() {
       {/* 3 Floating Glass Cards */}
       <div className="relative z-10 my-10 space-y-4">
         {/* Card 1: Chat bubble */}
-        <motion.div
-          style={{ x: sx, y: sy }}
-          className="ml-auto max-w-xs rounded-2xl border border-slate-700/70 bg-[#0d142a]/85 p-4 shadow-xl backdrop-blur-md"
-        >
-          <p className="text-[11px] font-medium text-[#35d6ff]">Obrolan AI</p>
-          <div className="mt-2 rounded-xl bg-linear-to-r from-[#4f7cff]/25 to-[#35d6ff]/20 px-3 py-2 text-xs text-slate-100">
-            Bikinin PRD aplikasi kasir kopi ☕
-          </div>
-          <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
-            <span className="dots-wave flex gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]" />
-              <span className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]" />
-              <span className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]" />
-            </span>
-            <span className="text-slate-400">Siap! Target kasirnya berapa outlet?</span>
-          </div>
+        <motion.div style={{ x: sx, y: sy }} className="ml-auto max-w-xs">
+          <motion.div
+            animate={reduced ? undefined : { y: [0, -6, 0] }}
+            transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+            className="rounded-2xl border border-slate-700/70 bg-[#0d142a]/85 p-4 shadow-xl backdrop-blur-md"
+          >
+            <p className="text-[11px] font-medium text-[#35d6ff]">Obrolan AI</p>
+            <div className="mt-2 rounded-xl bg-linear-to-r from-[#4f7cff]/25 to-[#35d6ff]/20 px-3 py-2 text-xs text-slate-100">
+              Bikinin PRD aplikasi kasir kopi ☕
+            </div>
+            <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
+              <span className="dots-wave flex gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]" />
+              </span>
+              <span className="text-slate-400">Siap! Target kasirnya berapa outlet?</span>
+            </div>
+          </motion.div>
         </motion.div>
 
         {/* Card 2: PRD skeleton doc */}
-        <motion.div
-          style={{ x: sxBack, y: syBack }}
-          className="max-w-sm rounded-2xl border border-slate-700/70 bg-[#0d142a]/85 p-4 shadow-xl backdrop-blur-md"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-white">PRD — Kasir Kopi</span>
-            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">12 bagian</span>
-          </div>
-          <div className="mt-3 space-y-2">
-            <div className="skeleton-line h-2 w-4/5 rounded-full bg-linear-to-r from-[#4f7cff]/50 to-[#35d6ff]/50" />
-            <div
-              className="skeleton-line h-2 w-full rounded-full bg-slate-800"
-              style={{ animationDelay: "300ms" }}
-            />
-            <div
-              className="skeleton-line h-2 w-2/3 rounded-full bg-slate-800"
-              style={{ animationDelay: "600ms" }}
-            />
-          </div>
+        <motion.div style={{ x: sxBack, y: syBack }} className="max-w-sm">
+          <motion.div
+            animate={reduced ? undefined : { y: [0, -6, 0] }}
+            transition={{ duration: 5.6, delay: 0.6, repeat: Infinity, ease: "easeInOut" }}
+            className="rounded-2xl border border-slate-700/70 bg-[#0d142a]/85 p-4 shadow-xl backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-white">PRD — Kasir Kopi</span>
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">12 bagian</span>
+            </div>
+            <div className="mt-3 space-y-2">
+              <div className="skeleton-line h-2 w-4/5 rounded-full bg-linear-to-r from-[#4f7cff]/50 to-[#35d6ff]/50" />
+              <div
+                className="skeleton-line h-2 w-full rounded-full bg-slate-800"
+                style={{ animationDelay: "300ms" }}
+              />
+              <div
+                className="skeleton-line h-2 w-2/3 rounded-full bg-slate-800"
+                style={{ animationDelay: "600ms" }}
+              />
+            </div>
+          </motion.div>
         </motion.div>
 
         {/* Card 3: Task checklist */}
-        <motion.div
-          style={{ x: sx, y: sy }}
-          className="ml-8 max-w-xs rounded-2xl border border-slate-700/70 bg-[#0d142a]/85 p-4 shadow-xl backdrop-blur-md"
-        >
-          <p className="text-[11px] font-medium text-[#a78bfa]">Task Breakdown</p>
-          <ul className="mt-2 space-y-1.5 text-xs">
-            <li className="flex items-center gap-2 text-slate-300">
-              <span className="text-emerald-400">✓</span>
-              <span className="font-mono text-[11px] text-[#35d6ff]">T1</span> Setup Next.js
-            </li>
-            <li className="flex items-center gap-2 text-slate-300">
-              <span className="text-emerald-400">✓</span>
-              <span className="font-mono text-[11px] text-[#35d6ff]">T2</span> Auth + OTP
-            </li>
-            <li className="flex items-center gap-2 text-slate-400">
-              <span className="inline-block h-3 w-3 rounded border border-slate-600" />
-              <span className="font-mono text-[11px] text-[#35d6ff]">T3</span> Dashboard
-            </li>
-          </ul>
+        <motion.div style={{ x: sx, y: sy }} className="ml-8 max-w-xs">
+          <motion.div
+            animate={reduced ? undefined : { y: [0, -6, 0] }}
+            transition={{ duration: 5.2, delay: 1.2, repeat: Infinity, ease: "easeInOut" }}
+            className="rounded-2xl border border-slate-700/70 bg-[#0d142a]/85 p-4 shadow-xl backdrop-blur-md"
+          >
+            <p className="text-[11px] font-medium text-[#a78bfa]">Task Breakdown</p>
+            <ul className="mt-2 space-y-1.5 text-xs">
+              <li className="flex items-center gap-2 text-slate-300">
+                <span className="text-emerald-400">✓</span>
+                <span className="font-mono text-[11px] text-[#35d6ff]">T1</span> Setup Next.js
+              </li>
+              <li className="flex items-center gap-2 text-slate-300">
+                <span className="text-emerald-400">✓</span>
+                <span className="font-mono text-[11px] text-[#35d6ff]">T2</span> Auth + OTP
+              </li>
+              <li className="flex items-center gap-2 text-slate-400">
+                <span className="relative grid h-3 w-3 shrink-0 place-items-center rounded border border-[#35d6ff]/50 bg-[#35d6ff]/10">
+                  <motion.span
+                    aria-hidden="true"
+                    animate={reduced ? undefined : { scale: [1, 1.3, 1], opacity: [0.55, 1, 0.55] }}
+                    transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+                    className="h-1.5 w-1.5 rounded-full bg-[#35d6ff]"
+                  />
+                </span>
+                <span className="font-mono text-[11px] text-[#35d6ff]">T3</span> Dashboard
+              </li>
+            </ul>
+          </motion.div>
         </motion.div>
       </div>
 

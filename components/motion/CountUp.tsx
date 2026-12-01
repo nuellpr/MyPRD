@@ -1,6 +1,7 @@
 "use client";
 
-import { animate, useInView, useReducedMotion } from "motion/react";
+import { animate, useInView } from "motion/react";
+import { useReducedMotion } from "@/components/motion/MotionProvider";
 import { useEffect, useRef } from "react";
 
 export function CountUp({

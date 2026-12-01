@@ -1,6 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { useReducedMotion } from "@/components/motion/MotionProvider";
 import { Stagger, StaggerItem } from "@/components/motion/Reveal";
 
 export interface StepItem {
