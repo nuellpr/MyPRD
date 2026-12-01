@@ -12,13 +12,20 @@ import { sendEmail } from "@/lib/email";
 import { errorToResponse, jsonError, jsonOk, publicOrigin, readJson } from "@/lib/http";
 import { assertNotLocked } from "@/lib/lockout";
 import { issueOtp, otpLockoutKey, verifyOtp, verifyTotpAttempt } from "@/lib/otp";
-import { clientIp } from "@/lib/rate-limit";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { buildOtpAuthUri, formatTotpSecret, generateTotpSecret, renderTotpQrDataUrl } from "@/lib/totp";
 
 /** POST: Mulai aktivasi 2FA atau kirim kode konfirmasi penonaktifan 2FA. */
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
+    const limited = rateLimit(`settings-2fa:${user.id}`, 5, 15 * 60_000);
+    if (!limited.allowed) {
+      return Response.json(
+        { error: "Terlalu banyak permintaan 2FA. Coba lagi beberapa menit lagi." },
+        { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } },
+      );
+    }
     const body = await readJson<{ method?: unknown; action?: unknown }>(request);
     const ip = clientIp(request);
     const origin = publicOrigin(request);

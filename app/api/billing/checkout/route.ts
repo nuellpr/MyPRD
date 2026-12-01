@@ -8,6 +8,7 @@ import {
 } from "@/lib/billing";
 import { sendOrderCreatedEmail } from "@/lib/billing-email";
 import { errorToResponse, jsonOk, publicUrl, readJson } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
 import {
   createDynamicQris,
   extractQrisMerchant,
@@ -27,6 +28,13 @@ import { createOrder, pickUniqueQrisAmount, setOrderProviderRef, setOrderStatus 
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
+    const limited = rateLimit(`checkout:${user.id}`, 10, 10 * 60_000);
+    if (!limited.allowed) {
+      return Response.json(
+        { error: "Terlalu banyak permintaan checkout. Coba lagi beberapa menit lagi." },
+        { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } },
+      );
+    }
     const body = await readJson<{ plan?: string }>(request);
     const plan = checkoutPlan(String(body.plan ?? ""));
     const provider = billingProvider();

@@ -3,6 +3,7 @@ import { sendAdminQrisConfirmEmail, sendPaymentSubmittedEmail } from "@/lib/bill
 import { adminEmails } from "@/lib/env";
 import { errorToResponse, jsonError, jsonOk, publicUrl, readJson } from "@/lib/http";
 import { parseQrisOrderRef } from "@/lib/qris";
+import { rateLimit } from "@/lib/rate-limit";
 import { getOrder, setOrderProviderRef } from "@/lib/repo";
 import { sanitizeUserText } from "@/lib/safety";
 
@@ -13,6 +14,13 @@ import { sanitizeUserText } from "@/lib/safety";
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
+    const limited = rateLimit(`qris-confirm:${user.id}`, 5, 10 * 60_000);
+    if (!limited.allowed) {
+      return Response.json(
+        { error: "Terlalu banyak konfirmasi pembayaran. Tunggu beberapa menit sebelum mencoba lagi." },
+        { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } },
+      );
+    }
     const body = await readJson<{ order_id?: string; note?: string }>(request);
     const order = getOrder(user.id, String(body.order_id ?? ""));
     if (!order) return jsonError("Order tidak ditemukan.", 404);
