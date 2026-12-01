@@ -2,7 +2,7 @@
  * Peta visual PRD: mengubah daftar task datar menjadi alur fase dan pohon fitur
  * (Project → Fitur → Sub-fitur → Tasks) yang mudah dibaca.
  */
-import { orderTasks, taskStats, type ParsedTask, type TaskStats } from "./tasks.ts";
+import { orderTasks, taskStats, type ParsedTask, type TaskStats, type TaskStatus } from "./tasks.ts";
 
 export interface RoadmapPhase {
   /** Urutan fase, dimulai dari 0. */
@@ -270,4 +270,299 @@ export function buildFeatureTree(markdown: string, tasks: ParsedTask[]): Feature
   }
 
   return nodes;
+}
+
+export type RoadmapFlowEdgeTone = "default" | "done" | "failed" | "in_progress";
+
+export interface RoadmapFlowNode {
+  id: string;
+  kind: "root" | "task" | "feature";
+  column: number;
+  routeLabel: string;
+  subtitle: string;
+  title: string;
+  status: TaskStatus;
+  complexity?: ParsedTask["complexity"];
+  priority?: ParsedTask["priority"];
+  featureTitle?: string;
+  files: string[];
+  depends: string[];
+  dependentCount: number;
+  subItems: string[];
+  doneCount: number;
+  totalCount: number;
+  failedCount: number;
+}
+
+export interface RoadmapFlowEdge {
+  id: string;
+  from: string;
+  to: string;
+  tone: RoadmapFlowEdgeTone;
+}
+
+export interface RoadmapFlowColumn {
+  index: number;
+  id: string;
+  title: string;
+  hint: string;
+  nodes: RoadmapFlowNode[];
+}
+
+export interface RoadmapFlowGraph {
+  root: RoadmapFlowNode;
+  columns: RoadmapFlowColumn[];
+  edges: RoadmapFlowEdge[];
+  totalNodes: number;
+}
+
+function formatNodeRoute(task: ParsedTask): string {
+  const first = task.files[0]?.trim().replace(/^\.?\/+/, "");
+  if (!first) return task.id;
+  if (/^app\/page\.(?:tsx|jsx|ts|js)$/i.test(first)) return "/";
+  const routeMatch = first.match(/^app\/(.+)\/(?:page|route)\.(?:tsx|jsx|ts|js)$/i);
+  if (routeMatch) return `/${routeMatch[1]}`;
+  return first;
+}
+
+function slugifyFeatureRoute(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `/${slug || "fitur"}`;
+}
+
+function statusToTone(status: TaskStatus): RoadmapFlowEdgeTone {
+  if (status === "failed") return "failed";
+  if (status === "done") return "done";
+  if (status === "in_progress") return "in_progress";
+  return "default";
+}
+
+function splitChunks<T>(items: T[], maxParts: number): T[][] {
+  const parts = Math.max(1, Math.min(maxParts, items.length));
+  const chunkSize = Math.ceil(items.length / parts);
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+/**
+ * Bangun graf alur horizontal kiri-ke-kanan (Root → Fase 1 → Fase 2 → ...)
+ * beserta garis koneksi antar dependensi / fase untuk kanvas Roadmap.
+ */
+export function buildRoadmapFlow(
+  projectTitle: string,
+  prd: string,
+  tasks: ParsedTask[],
+): RoadmapFlowGraph {
+  const features = buildFeatureTree(prd, tasks);
+  const roadmap = buildRoadmap(tasks);
+
+  const totalCount = tasks.length;
+  const doneCount = tasks.filter((t) => t.done || t.status === "done").length;
+  const failedCount = tasks.filter((t) => t.status === "failed").length;
+  const inProgressCount = tasks.filter((t) => t.status === "in_progress").length;
+
+  const rootStatus: TaskStatus =
+    failedCount > 0
+      ? "failed"
+      : totalCount > 0 && doneCount === totalCount
+        ? "done"
+        : inProgressCount > 0 || doneCount > 0
+          ? "in_progress"
+          : "todo";
+
+  const root: RoadmapFlowNode = {
+    id: "root",
+    kind: "root",
+    column: 0,
+    routeLabel: "/",
+    subtitle: projectTitle,
+    title: projectTitle,
+    status: rootStatus,
+    files: [],
+    depends: [],
+    dependentCount: 0,
+    subItems: features.slice(0, 4).map((f) => f.title),
+    doneCount,
+    totalCount,
+    failedCount,
+  };
+
+  if (tasks.length === 0 && features.length === 0) {
+    return { root, columns: [], edges: [], totalNodes: 0 };
+  }
+
+  const edges: RoadmapFlowEdge[] = [];
+  const seenEdges = new Set<string>();
+  const addEdge = (from: string, toNode: RoadmapFlowNode) => {
+    const key = `${from}->${toNode.id}`;
+    if (seenEdges.has(key)) return;
+    seenEdges.add(key);
+    edges.push({ id: key, from, to: toNode.id, tone: statusToTone(toNode.status) });
+  };
+
+  if (tasks.length > 0) {
+    const phaseBuckets =
+      roadmap.phases.length === 1 && tasks.length >= 5
+        ? splitChunks(
+            roadmap.phases[0].tasks,
+            Math.min(4, Math.max(2, Math.ceil(tasks.length / 3))),
+          ).map((chunk, i, all) => ({
+            id: `fase-${i + 1}`,
+            title: `Fase ${i + 1}`,
+            hint: phaseHint(i, all.length),
+            tasks: chunk,
+          }))
+        : roadmap.phases;
+
+    const nodeColById = new Map<string, number>();
+    const columns: RoadmapFlowColumn[] = phaseBuckets.map((bucket, colIdx) => {
+      const colNumber = colIdx + 1;
+      const nodes: RoadmapFlowNode[] = bucket.tasks.map((t) => {
+        nodeColById.set(t.id, colNumber);
+        const normStatus: TaskStatus = t.done ? "done" : t.status;
+        return {
+          id: t.id,
+          kind: "task",
+          column: colNumber,
+          routeLabel: formatNodeRoute(t),
+          subtitle: t.feature ?? t.id,
+          title: t.title,
+          status: normStatus,
+          complexity: t.complexity,
+          priority: t.priority,
+          ...(t.feature ? { featureTitle: t.feature } : {}),
+          files: t.files,
+          depends: t.depends,
+          dependentCount: roadmap.dependents[t.id] ?? 0,
+          subItems: t.files.slice(0, 3),
+          doneCount: normStatus === "done" ? 1 : 0,
+          totalCount: 1,
+          failedCount: normStatus === "failed" ? 1 : 0,
+        };
+      });
+      return {
+        index: colIdx,
+        id: bucket.id,
+        title: bucket.title,
+        hint: bucket.hint,
+        nodes,
+      };
+    });
+
+    for (let c = 0; c < columns.length; c++) {
+      const colNodes = columns[c].nodes;
+      for (let nodeIdx = 0; nodeIdx < colNodes.length; nodeIdx++) {
+        const node = colNodes[nodeIdx];
+        const validParents = node.depends.filter((dep) => {
+          const parentCol = nodeColById.get(dep);
+          return parentCol !== undefined && dep !== node.id && parentCol < node.column;
+        });
+
+        if (validParents.length > 0) {
+          for (const parentId of validParents) addEdge(parentId, node);
+        } else if (c === 0) {
+          addEdge(root.id, node);
+        } else {
+          const prevNodes = columns[c - 1].nodes;
+          const sameFeature = node.featureTitle
+            ? prevNodes.find(
+                (p) =>
+                  p.featureTitle &&
+                  normalizeName(p.featureTitle) === normalizeName(node.featureTitle!),
+              )
+            : undefined;
+          const parent = sameFeature ?? prevNodes[nodeIdx % prevNodes.length];
+          if (parent) addEdge(parent.id, node);
+        }
+      }
+    }
+
+    root.dependentCount = columns[0]?.nodes.length ?? 0;
+    return {
+      root,
+      columns,
+      edges,
+      totalNodes: columns.reduce((sum, col) => sum + col.nodes.length, 0),
+    };
+  }
+
+  // Branch B: belum ada task breakdown, kelompokkan fitur menurut fase.
+  const groupedByPhase = new Map<number, FeatureNode[]>();
+  for (const feat of features) {
+    const num = Number.parseInt(feat.phaseLabel.match(/\d+/)?.[0] ?? "1", 10) || 1;
+    const bucket = groupedByPhase.get(num);
+    if (bucket) bucket.push(feat);
+    else groupedByPhase.set(num, [feat]);
+  }
+
+  const phaseNumbers = [...groupedByPhase.keys()].sort((a, b) => a - b);
+  const rawBuckets =
+    phaseNumbers.length === 1 && features.length >= 4
+      ? splitChunks(features, Math.min(3, Math.ceil(features.length / 2)))
+      : phaseNumbers.map((num) => groupedByPhase.get(num) ?? []);
+
+  const columns: RoadmapFlowColumn[] = rawBuckets
+    .filter((b) => b.length > 0)
+    .map((bucket, colIdx, all) => {
+      const colNumber = colIdx + 1;
+      const nodes: RoadmapFlowNode[] = bucket.map((feat) => {
+        const status: TaskStatus =
+          feat.totalCount > 0 && feat.doneCount === feat.totalCount
+            ? "done"
+            : feat.doneCount > 0
+              ? "in_progress"
+              : "todo";
+        return {
+          id: feat.id,
+          kind: "feature",
+          column: colNumber,
+          routeLabel: slugifyFeatureRoute(feat.title),
+          subtitle: feat.phaseLabel,
+          title: feat.title,
+          status,
+          featureTitle: feat.title,
+          files: [],
+          depends: [],
+          dependentCount: colIdx < all.length - 1 ? 1 : 0,
+          subItems: feat.subFeatures.slice(0, 3),
+          doneCount: feat.doneCount,
+          totalCount: feat.totalCount,
+          failedCount: 0,
+        };
+      });
+      return {
+        index: colIdx,
+        id: `fase-${colNumber}`,
+        title: `Fase ${colNumber}`,
+        hint: phaseHint(colIdx, all.length),
+        nodes,
+      };
+    });
+
+  for (let c = 0; c < columns.length; c++) {
+    const colNodes = columns[c].nodes;
+    for (let idx = 0; idx < colNodes.length; idx++) {
+      const node = colNodes[idx];
+      if (c === 0) {
+        addEdge(root.id, node);
+      } else {
+        const prevNodes = columns[c - 1].nodes;
+        addEdge(prevNodes[idx % prevNodes.length].id, node);
+      }
+    }
+  }
+
+  root.dependentCount = columns[0]?.nodes.length ?? 0;
+  return {
+    root,
+    columns,
+    edges,
+    totalNodes: columns.reduce((sum, col) => sum + col.nodes.length, 0),
+  };
 }

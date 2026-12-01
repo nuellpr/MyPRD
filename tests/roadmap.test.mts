@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildRoadmap, extractFeatureList, phaseHint } from "../lib/roadmap.ts";
+import { buildRoadmap, buildRoadmapFlow, extractFeatureList, phaseHint } from "../lib/roadmap.ts";
 import { parseTasks } from "../lib/tasks.ts";
 
 const PRD = `# PRD: Aplikasi Kasir
@@ -109,4 +109,52 @@ test("extractFeatureList mengambil daftar fitur dari bagian Fitur Utama", () => 
 test("extractFeatureList menghormati batas maksimum dan PRD tanpa bagian fitur", () => {
   assert.equal(extractFeatureList(PRD, 2).length, 2);
   assert.deepEqual(extractFeatureList("# PRD\n\n## Tujuan\n\n- sesuatu\n"), []);
+});
+
+test("buildRoadmapFlow menyusun kolom fase DAG, rute, dan tone edge done/failed", () => {
+  const flow = buildRoadmapFlow("Aplikasi Kasir", PRD, parseTasks(PRD));
+  assert.equal(flow.columns.length, 3);
+  assert.deepEqual(
+    flow.columns.map((c) => c.title),
+    ["Fase 1", "Fase 2", "Fase 3"],
+  );
+
+  const edgeIds = flow.edges.map((e) => e.id);
+  for (const expected of ["root->T1", "root->T6", "T1->T2", "T1->T4", "T2->T3", "T2->T5", "T4->T5"]) {
+    assert.ok(edgeIds.includes(expected), `missing edge ${expected}`);
+  }
+
+  const doneEdge = flow.edges.find((e) => e.id === "T1->T4");
+  assert.equal(doneEdge?.tone, "done");
+
+  const t3Node = flow.columns.flatMap((c) => c.nodes).find((n) => n.id === "T3");
+  assert.equal(t3Node?.routeLabel, "/kasir");
+  const t1Node = flow.columns.flatMap((c) => c.nodes).find((n) => n.id === "T1");
+  assert.equal(t1Node?.routeLabel, "package.json");
+
+  const failedPrd = `# PRD: Demo\n\n## Task Breakdown\n- [ ] T1 — Init | depends: none\n- [ ] T2 — Error | depends: T1 | status: failed\n`;
+  const failedFlow = buildRoadmapFlow("Demo", failedPrd, parseTasks(failedPrd));
+  assert.equal(failedFlow.root.failedCount, 1);
+  assert.equal(failedFlow.edges.find((e) => e.id === "T1->T2")?.tone, "failed");
+});
+
+test("buildRoadmapFlow membagi daftar task datar (tanpa depends) menjadi beberapa kolom terhubung", () => {
+  const flatPrd = `# PRD: Flat Project\n\n## Task Breakdown\n${[1, 2, 3, 4, 5, 6]
+    .map((n) => `- [ ] T${n} — Langkah ${n} | depends: none`)
+    .join("\n")}\n`;
+  const flow = buildRoadmapFlow("Flat Project", flatPrd, parseTasks(flatPrd));
+  assert.ok(flow.columns.length >= 2);
+  assert.equal(flow.totalNodes, 6);
+  const targets = new Set(flow.edges.map((e) => e.to));
+  assert.equal(targets.size, 6);
+});
+
+test("buildRoadmapFlow fallback ke fitur saat task breakdown masih kosong", () => {
+  const featuresOnlyPrd = `# PRD: Only Features\n\n## Fitur Utama\n- **Auth** — Login\n- **Dashboard** — Statistik\n- **Billing** — QRIS\n- **Export** — PDF\n`;
+  const flow = buildRoadmapFlow("Only Features", featuresOnlyPrd, []);
+  assert.ok(flow.columns.length >= 2);
+  assert.equal(flow.totalNodes, 4);
+  assert.ok(flow.edges.some((e) => e.from === "root"));
+  const targets = new Set(flow.edges.map((e) => e.to));
+  assert.equal(targets.size, 4);
 });

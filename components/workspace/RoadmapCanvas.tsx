@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { buildFeatureTree, type FeatureNode } from "@/lib/roadmap";
+import {
+  buildRoadmapFlow,
+  type RoadmapFlowEdgeTone,
+  type RoadmapFlowNode,
+} from "@/lib/roadmap";
 import type { ParsedTask, TaskStatus } from "@/lib/tasks";
 import { IconCheck } from "../icons";
 import { MarkdownView } from "../MarkdownView";
@@ -16,6 +20,21 @@ interface RoadmapCanvasProps {
   onOpenWiki: () => void;
   onOpenFeatureTasks: (featureTitle: string) => void;
 }
+
+interface ComputedConnector {
+  id: string;
+  from: string;
+  to: string;
+  tone: RoadmapFlowEdgeTone;
+  d: string;
+}
+
+const EDGE_COLOR: Record<RoadmapFlowEdgeTone, string> = {
+  failed: "#fb7185",
+  done: "#34d399",
+  in_progress: "#fbbf24",
+  default: "#38bdf8",
+};
 
 export function RoadmapCanvas({
   projectTitle,
@@ -33,15 +52,32 @@ export function RoadmapCanvas({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const dragMovedRef = useRef(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
-  const rootCardRef = useRef<HTMLDivElement>(null);
-  const featureCardRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [connectors, setConnectors] = useState<{ d: string; id: string }[]>([]);
+  const nodeBoxRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [connectors, setConnectors] = useState<ComputedConnector[]>([]);
 
-  const features: FeatureNode[] = useMemo(() => buildFeatureTree(prd, tasks), [prd, tasks]);
+  const flow = useMemo(
+    () => buildRoadmapFlow(projectTitle, prd, tasks),
+    [projectTitle, prd, tasks],
+  );
+
+  const allNodes = useMemo(
+    () => [flow.root, ...flow.columns.flatMap((col) => col.nodes)],
+    [flow],
+  );
+
+  const selectedNode = useMemo(
+    () => (selectedNodeId ? allNodes.find((n) => n.id === selectedNodeId) ?? null : null),
+    [allNodes, selectedNodeId],
+  );
+
+  const featuresCount = flow.root.subItems.length;
 
   const clampPan = useCallback(
     (nextX: number, nextY: number, z = zoom) => {
@@ -49,11 +85,11 @@ export function RoadmapCanvas({
       const tree = treeRef.current;
       const vpW = vp?.clientWidth ?? 900;
       const vpH = vp?.clientHeight ?? 600;
-      const contentW = (tree?.offsetWidth ?? 700) * z;
-      const contentH = (tree?.offsetHeight ?? 600) * z;
-      const minX = Math.min(-60, -(contentW - 140));
+      const contentW = (tree?.scrollWidth ?? tree?.offsetWidth ?? 900) * z;
+      const contentH = (tree?.scrollHeight ?? tree?.offsetHeight ?? 600) * z;
+      const minX = Math.min(-80, -(contentW - 160));
       const maxX = Math.max(180, vpW - 160);
-      const minY = Math.min(-60, -(contentH - 140));
+      const minY = Math.min(-80, -(contentH - 140));
       const maxY = Math.max(140, vpH - 120);
       return {
         x: Math.round(Math.min(maxX, Math.max(minX, nextX))),
@@ -70,7 +106,7 @@ export function RoadmapCanvas({
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const delta = e.deltaY < 0 ? 0.08 : -0.08;
-        setZoom((z) => Math.min(1.5, Math.max(0.55, Number((z + delta).toFixed(2)))));
+        setZoom((z) => Math.min(1.5, Math.max(0.45, Number((z + delta).toFixed(2)))));
         return;
       }
       setPan((prev) => clampPan(prev.x - e.deltaX, prev.y - e.deltaY));
@@ -82,45 +118,48 @@ export function RoadmapCanvas({
   useLayoutEffect(() => {
     function computeConnectors() {
       const container = treeRef.current;
-      const rootEl = rootCardRef.current;
-      if (!container || !rootEl) {
+      if (!container) {
         setConnectors([]);
         return;
       }
 
-      const rootPos = offsetRelativeTo(rootEl, container);
-      const rootLeft = rootPos.left + rootEl.offsetWidth;
-      const rootMidY = rootPos.top + rootEl.offsetHeight / 2;
+      const paths: ComputedConnector[] = [];
+      for (const edge of flow.edges) {
+        const fromEl = nodeBoxRefs.current[edge.from];
+        const toEl = nodeBoxRefs.current[edge.to];
+        if (!fromEl || !toEl) continue;
 
-      const paths: { d: string; id: string }[] = [];
-      features.forEach((feat, idx) => {
-        const card = featureCardRefs.current[idx];
-        if (!card) return;
-        const cardPos = offsetRelativeTo(card, container);
-        const targetX = cardPos.left;
-        const targetY = cardPos.top + Math.min(44, card.offsetHeight / 2);
-        const midX = (rootLeft + targetX) / 2;
+        const fromPos = offsetRelativeTo(fromEl, container);
+        const toPos = offsetRelativeTo(toEl, container);
+        const x1 = fromPos.left + fromEl.offsetWidth;
+        const y1 = fromPos.top + fromEl.offsetHeight / 2;
+        const x2 = toPos.left - 4;
+        const y2 = toPos.top + toEl.offsetHeight / 2;
+        const dx = Math.max(42, Math.abs(x2 - x1) * 0.48);
+
         paths.push({
-          id: feat.id,
-          d: `M ${rootLeft} ${rootMidY} C ${midX} ${rootMidY}, ${midX} ${targetY}, ${targetX} ${targetY}`,
+          id: edge.id,
+          from: edge.from,
+          to: edge.to,
+          tone: edge.tone,
+          d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
         });
-      });
+      }
       setConnectors(paths);
     }
 
     computeConnectors();
     const ro =
       typeof ResizeObserver !== "undefined" ? new ResizeObserver(computeConnectors) : null;
-    if (ro) {
-      if (treeRef.current) ro.observe(treeRef.current);
-      if (rootCardRef.current) ro.observe(rootCardRef.current);
+    if (ro && treeRef.current) {
+      ro.observe(treeRef.current);
     }
     window.addEventListener("resize", computeConnectors);
     return () => {
       ro?.disconnect();
       window.removeEventListener("resize", computeConnectors);
     };
-  }, [features, drawerOpen, zoom]);
+  }, [flow, drawerOpen]);
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest("button, a, input, textarea, label, [data-interactive]")) {
@@ -128,17 +167,18 @@ export function RoadmapCanvas({
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
+    dragMovedRef.current = false;
     dragOriginRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!dragging || !dragOriginRef.current) return;
-    setPan(
-      clampPan(
-        dragOriginRef.current.panX + (e.clientX - dragOriginRef.current.x),
-        dragOriginRef.current.panY + (e.clientY - dragOriginRef.current.y),
-      ),
-    );
+    const dx = e.clientX - dragOriginRef.current.x;
+    const dy = e.clientY - dragOriginRef.current.y;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      dragMovedRef.current = true;
+    }
+    setPan(clampPan(dragOriginRef.current.panX + dx, dragOriginRef.current.panY + dy));
   }
 
   function stopDrag(e?: React.PointerEvent<HTMLDivElement>) {
@@ -149,10 +189,37 @@ export function RoadmapCanvas({
     dragOriginRef.current = null;
   }
 
+  function fitToViewport() {
+    const vp = viewportRef.current;
+    const tree = treeRef.current;
+    if (!vp || !tree) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    const vpW = vp.clientWidth;
+    const vpH = vp.clientHeight;
+    const contentW = Math.max(1, tree.scrollWidth || tree.offsetWidth);
+    const contentH = Math.max(1, tree.scrollHeight || tree.offsetHeight);
+    const nextZoom = Number(
+      Math.min(
+        1,
+        Math.max(0.45, Math.min((vpW - 80) / contentW, (vpH - 110) / contentH)),
+      ).toFixed(2),
+    );
+    const nextX = Math.round((vpW - contentW * nextZoom) / 2 - 24);
+    const nextY = Math.round(Math.max(8, (vpH - contentH * nextZoom) / 2 - 28));
+    setZoom(nextZoom);
+    setPan(clampPan(nextX, nextY, nextZoom));
+  }
+
   async function saveDrawerPrd() {
     await onSavePrd(drawerText);
     setDrawerMode("preview");
   }
+
+  const selectedColumn =
+    selectedNode && selectedNode.column > 0 ? flow.columns[selectedNode.column - 1] ?? null : null;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -236,13 +303,22 @@ export function RoadmapCanvas({
         </aside>
       ) : null}
 
-      {/* Right Interactive Dot-Grid Mindmap */}
+      {/* Right Interactive Dot-Grid Flow Mindmap */}
       <div
         ref={viewportRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
+        onClick={(e) => {
+          if (dragMovedRef.current) {
+            dragMovedRef.current = false;
+            return;
+          }
+          if (!(e.target as HTMLElement).closest("[data-interactive]")) {
+            setSelectedNodeId(null);
+          }
+        }}
         style={{
           backgroundImage: "radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px)",
           backgroundSize: "22px 22px",
@@ -253,8 +329,8 @@ export function RoadmapCanvas({
         }`}
       >
         {/* Top Floating Controls */}
-        <div className="absolute top-3 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-          <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-2">
             {!drawerOpen ? (
               <button
                 type="button"
@@ -265,14 +341,14 @@ export function RoadmapCanvas({
               </button>
             ) : null}
             <span className="rounded-xl border border-slate-800/90 bg-[#0d1326]/90 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
-              {features.length} fitur · {tasks.length} task
+              {featuresCount} fitur · {tasks.length} task · {flow.columns.length} fase
             </span>
           </div>
 
-          <div className="inline-flex items-center gap-1 rounded-xl border border-slate-800/90 bg-[#0d1326]/95 p-1 text-xs text-slate-300 shadow-lg pointer-events-auto backdrop-blur">
+          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-slate-800/90 bg-[#0d1326]/95 p-1 text-xs text-slate-300 shadow-lg backdrop-blur">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.1).toFixed(2))))}
               aria-label="Zoom out roadmap"
               className="rounded-lg px-2.5 py-1 hover:bg-slate-800 hover:text-white"
             >
@@ -291,6 +367,13 @@ export function RoadmapCanvas({
             </button>
             <button
               type="button"
+              onClick={fitToViewport}
+              className="rounded-lg px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800 hover:text-white"
+            >
+              Fit
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
@@ -302,183 +385,482 @@ export function RoadmapCanvas({
           </div>
         </div>
 
-        {/* Mindmap Tree Container */}
-        <div className="min-w-[540px] px-5 pt-14 pb-14">
+        {/* Multi-Column Left-to-Right Flow Graph */}
+        <div className="h-full w-full px-8 pt-16 pb-16">
           <div
             ref={treeRef}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
               transformOrigin: "top left",
             }}
-            className={`relative flex items-start gap-8 ${dragging ? "" : "transition-transform duration-150"}`}
+            className={`relative inline-flex items-center gap-14 ${
+              dragging ? "" : "transition-transform duration-150"
+            }`}
           >
-            {/* Dynamic SVG Curved Connectors */}
+            {/* Dynamic SVG Bezier Connectors with Arrowheads */}
             <svg
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
             >
-              {connectors.map((c) => (
-                <path
-                  key={c.id}
-                  d={c.d}
-                  fill="none"
-                  stroke="rgba(53, 214, 255, 0.35)"
-                  strokeWidth="2"
-                  strokeDasharray="4 4"
-                />
-              ))}
+              <defs>
+                {(["default", "done", "failed", "in_progress"] as const).map((tone) => (
+                  <marker
+                    key={tone}
+                    id={`arrow-${tone}`}
+                    viewBox="0 0 10 10"
+                    refX="6"
+                    refY="5"
+                    markerWidth="6.5"
+                    markerHeight="6.5"
+                    markerUnits="userSpaceOnUse"
+                    orient="auto"
+                  >
+                    <path d="M 1 2 L 8 5 L 1 8 z" fill={EDGE_COLOR[tone]} />
+                  </marker>
+                ))}
+                <marker
+                  id="arrow-active"
+                  viewBox="0 0 10 10"
+                  refX="6"
+                  refY="5"
+                  markerWidth="7"
+                  markerHeight="7"
+                  markerUnits="userSpaceOnUse"
+                  orient="auto"
+                >
+                  <path d="M 1 2 L 8 5 L 1 8 z" fill="#7fe3ff" />
+                </marker>
+              </defs>
+
+              {connectors.map((c) => {
+                const isConnected = hoveredNodeId
+                  ? c.from === hoveredNodeId || c.to === hoveredNodeId
+                  : false;
+                const isDimmed = hoveredNodeId !== null && !isConnected;
+                const stroke =
+                  isConnected && c.tone === "default" ? "#7fe3ff" : EDGE_COLOR[c.tone];
+                const markerEnd =
+                  isConnected && c.tone === "default"
+                    ? "url(#arrow-active)"
+                    : `url(#arrow-${c.tone})`;
+
+                return (
+                  <path
+                    key={c.id}
+                    d={c.d}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={isConnected ? 2.2 : 1.5}
+                    strokeOpacity={isDimmed ? 0.18 : isConnected ? 0.95 : 0.72}
+                    markerEnd={markerEnd}
+                    className="transition-opacity duration-150"
+                  />
+                );
+              })}
             </svg>
 
-            {/* Project Root Node */}
-            <div
-              ref={rootCardRef}
-              className="relative z-1 mt-12 w-44 shrink-0 rounded-2xl border border-[#35d6ff]/50 bg-[#0d1326]/95 p-3.5 shadow-2xl shadow-[#35d6ff]/10"
-            >
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#35d6ff]/40 bg-[#35d6ff]/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#7fe3ff]">
-                Project Root
-              </span>
-              <h3 className="mt-2 text-sm font-semibold leading-snug text-white">
-                {projectTitle}
-              </h3>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                {features.length} modul fitur utama · {tasks.filter((t) => t.done).length}/
-                {tasks.length} task selesai
-              </p>
-            </div>
+            {/* Column 0: Start Indicator + Root Node */}
+            <div className="relative z-1 flex items-center gap-3">
+              <div className="flex flex-col items-start gap-1 text-[10px] font-medium text-[#7fe3ff]">
+                <span className="whitespace-nowrap">mulai · {tasks.length}</span>
+                <svg
+                  aria-hidden="true"
+                  width="54"
+                  height="12"
+                  viewBox="0 0 54 12"
+                  className="overflow-visible"
+                >
+                  <circle cx="4" cy="6" r="2.5" fill="none" stroke="#35d6ff" strokeWidth="1.5" />
+                  <line x1="7" y1="6" x2="48" y2="6" stroke="#35d6ff" strokeWidth="1.5" />
+                  <path d="M 45 3 L 52 6 L 45 9 z" fill="#35d6ff" />
+                </svg>
+              </div>
 
-            {/* Feature Cards Column */}
-            <div className="relative z-1 grid flex-1 gap-4">
-              {features.length === 0 ? (
-                <div className="rounded-2xl border border-slate-800 bg-[#0d1326]/90 p-5 text-xs text-slate-400">
-                  Belum ada daftar fitur terstruktur. Gunakan <span className="text-slate-200">Workspace Agent</span> untuk menambahkan fitur.
+              <div className="w-[200px] shrink-0">
+                <div className="mb-1 flex items-baseline gap-1.5 px-0.5 text-[11px]">
+                  <span className="shrink-0 font-mono font-semibold text-white">/</span>
+                  <span className="truncate text-slate-400">{flow.root.subtitle}</span>
                 </div>
-              ) : (
-                features.map((feat, idx) => {
-                  const previewTasks = feat.tasks.slice(0, 3);
-                  return (
-                    <div
-                      key={feat.id}
-                      ref={(el) => {
-                        featureCardRefs.current[idx] = el;
-                      }}
-                      className="rounded-2xl border border-slate-800 bg-[#0d1326]/95 p-4 shadow-xl transition hover:border-slate-700"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="rounded-md border border-[#4f7cff]/40 bg-[#4f7cff]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300">
-                              {feat.phaseLabel}
-                            </span>
-                            <span className="text-[11px] tabular-nums text-slate-400">
-                              {feat.doneCount}/{feat.totalCount} task
-                            </span>
-                          </div>
-                          <h4 className="mt-1.5 text-sm font-semibold text-white">{feat.title}</h4>
-                        </div>
 
-                        {feat.totalCount > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenFeatureTasks(feat.title)}
-                            className="rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-[#7fe3ff] transition hover:border-[#35d6ff]/60 hover:bg-slate-800"
-                          >
-                            Lihat semua ({feat.totalCount}) &gt;
-                          </button>
-                        ) : null}
-                      </div>
-
-                      {feat.description ? (
-                        <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                          {feat.description}
-                        </p>
-                      ) : null}
-
-                      {/* Sub-fitur pills */}
-                      {feat.subFeatures.length > 0 ? (
-                        <div className="mt-3">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            Sub Fitur
-                          </p>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {feat.subFeatures.map((sub) => (
-                              <span
-                                key={sub}
-                                className="rounded-full border border-slate-800 bg-slate-950/75 px-2.5 py-0.5 text-[11px] text-slate-300"
-                              >
-                                {sub}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {/* Task Checklist Preview */}
-                      {previewTasks.length > 0 ? (
-                        <div className="mt-3 border-t border-slate-800/80 pt-3">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            Tasks
-                          </p>
-                          <div className="mt-1.5 space-y-1.5">
-                            {previewTasks.map((task) => {
-                              const isDone = task.status === "done" || task.done;
-                              return (
-                                <label
-                                  key={task.id}
-                                  data-interactive="true"
-                                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800/70 bg-slate-950/60 px-2.5 py-1.5 text-xs transition hover:border-slate-700"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isDone}
-                                    onChange={(e) =>
-                                      void onToggleTaskDone(task.id, e.target.checked)
-                                    }
-                                    className="sr-only"
-                                  />
-                                  <span
-                                    className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${
-                                      isDone
-                                        ? "border-emerald-400 bg-emerald-400 text-slate-950"
-                                        : "border-slate-600 bg-slate-900"
-                                    }`}
-                                  >
-                                    {isDone ? <IconCheck className="h-3 w-3" /> : null}
-                                  </span>
-                                  <span className="font-mono text-[11px] text-slate-500">
-                                    {task.id}
-                                  </span>
-                                  <span
-                                    className={`flex-1 truncate ${
-                                      isDone ? "text-slate-500 line-through" : "text-slate-200"
-                                    }`}
-                                  >
-                                    {task.title}
-                                  </span>
-                                  <StatusDot status={task.status} />
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : null}
+                <div
+                  ref={(el) => {
+                    if (el) nodeBoxRefs.current.root = el;
+                    else delete nodeBoxRefs.current.root;
+                  }}
+                  data-interactive="true"
+                  onMouseEnter={() => setHoveredNodeId("root")}
+                  onMouseLeave={() => setHoveredNodeId(null)}
+                  onClick={() => setSelectedNodeId("root")}
+                  className={`cursor-pointer rounded-xl border bg-[#0c1224]/95 p-2.5 shadow-xl transition ${
+                    selectedNodeId === "root" || hoveredNodeId === "root"
+                      ? "border-[#35d6ff] ring-1 ring-[#35d6ff]/60 shadow-[#35d6ff]/15"
+                      : flow.root.failedCount > 0
+                        ? "border-rose-500/60"
+                        : "border-slate-700/80 hover:border-slate-500"
+                  }`}
+                >
+                  {/* Mini Wireframe Chrome */}
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-1.5">
+                    <div className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-400/70" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400/70" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/70" />
                     </div>
-                  );
-                })
-              )}
+                    <span className="rounded bg-[#35d6ff]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#7fe3ff]">
+                      Root
+                    </span>
+                  </div>
+
+                  {/* Title + Mini Progress */}
+                  <p className="mt-2 line-clamp-2 text-[12px] font-semibold leading-snug text-white">
+                    {flow.root.title}
+                  </p>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        flow.root.failedCount > 0 ? "bg-rose-400" : "bg-emerald-400"
+                      }`}
+                      style={{
+                        width: `${
+                          flow.root.totalCount > 0
+                            ? Math.round((flow.root.doneCount / flow.root.totalCount) * 100)
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+
+                  {/* Mini 3-column Metric Blocks */}
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    <div className="rounded-md border border-slate-800/80 bg-slate-950/70 px-1.5 py-1 text-center">
+                      <p className="text-[10px] font-semibold tabular-nums text-sky-300">
+                        {featuresCount}
+                      </p>
+                      <p className="text-[9px] text-slate-500">fitur</p>
+                    </div>
+                    <div className="rounded-md border border-slate-800/80 bg-slate-950/70 px-1.5 py-1 text-center">
+                      <p className="text-[10px] font-semibold tabular-nums text-slate-200">
+                        {flow.columns.length}
+                      </p>
+                      <p className="text-[9px] text-slate-500">fase</p>
+                    </div>
+                    <div className="rounded-md border border-slate-800/80 bg-slate-950/70 px-1.5 py-1 text-center">
+                      <p className="text-[10px] font-semibold tabular-nums text-emerald-300">
+                        {flow.root.doneCount}/{flow.root.totalCount}
+                      </p>
+                      <p className="text-[9px] text-slate-500">selesai</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-1 px-0.5 text-[10px]">
+                  {flow.root.failedCount > 0 ? (
+                    <span className="font-medium text-rose-400">
+                      {flow.root.failedCount} gagal · {flow.root.doneCount}/{flow.root.totalCount}{" "}
+                      selesai
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">
+                      {flow.root.doneCount}/{flow.root.totalCount} selesai · {featuresCount} fitur
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
+
+            {/* Columns 1..K: Divided Phase / Dependency Graph */}
+            {flow.columns.length === 0 ? (
+              <div className="relative z-1 max-w-xs rounded-2xl border border-slate-800 bg-[#0d1326]/90 p-5 text-xs text-slate-400">
+                Belum ada fitur atau task terstruktur di PRD. Gunakan{" "}
+                <span className="text-slate-200">Workspace Agent</span> untuk membuat Roadmap.
+              </div>
+            ) : (
+              flow.columns.map((col) => (
+                <div key={col.id} className="relative z-1 flex flex-col gap-5">
+                  <div className="flex items-center gap-2 px-0.5">
+                    <span className="rounded-full border border-[#4f7cff]/40 bg-[#4f7cff]/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+                      {col.title} · {col.nodes.length}
+                    </span>
+                    <span className="truncate text-[10px] text-slate-500">{col.hint}</span>
+                  </div>
+
+                  {col.nodes.map((node) => (
+                    <FlowNodeCard
+                      key={node.id}
+                      node={node}
+                      selected={selectedNodeId === node.id}
+                      hovered={hoveredNodeId === node.id}
+                      registerBox={(el) => {
+                        if (el) nodeBoxRefs.current[node.id] = el;
+                        else delete nodeBoxRefs.current[node.id];
+                      }}
+                      onHoverChange={(hover) => setHoveredNodeId(hover ? node.id : null)}
+                      onSelect={() => setSelectedNodeId(node.id)}
+                      onToggleDone={(done) => void onToggleTaskDone(node.id, done)}
+                    />
+                  ))}
+                </div>
+              ))
+            )}
           </div>
         </div>
+
+        {/* Floating Node Detail Inspector */}
+        {selectedNode ? (
+          <div
+            data-interactive="true"
+            className="absolute right-3 bottom-3 z-20 w-[300px] max-w-[calc(100%-24px)] rounded-2xl border border-slate-700/90 bg-[#0d1326]/95 p-3.5 shadow-2xl backdrop-blur"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-md border border-[#4f7cff]/40 bg-[#4f7cff]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+                  {selectedColumn?.title ?? "Root"}
+                </span>
+                <span className="max-w-[165px] truncate rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                  {selectedNode.routeLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup detail node"
+                onClick={() => setSelectedNodeId(null)}
+                className="rounded-md px-1.5 py-0.5 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+
+            <h4 className="mt-2 text-xs font-semibold leading-snug text-white">
+              {selectedNode.kind === "task" ? `${selectedNode.id} — ` : ""}
+              {selectedNode.title}
+            </h4>
+
+            {selectedNode.featureTitle && selectedNode.kind === "task" ? (
+              <span className="mt-1.5 inline-block rounded-full border border-slate-700 bg-slate-900/80 px-2 py-0.5 text-[10px] text-slate-300">
+                {selectedNode.featureTitle}
+              </span>
+            ) : null}
+
+            {selectedNode.files.length > 0 ? (
+              <div className="mt-2.5 flex flex-wrap gap-1">
+                {selectedNode.files.map((file) => (
+                  <span
+                    key={file}
+                    className="rounded border border-slate-800 bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                  >
+                    {file}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {selectedNode.depends.length > 0 ? (
+              <p className="mt-2 text-[11px] text-slate-400">
+                Syarat:{" "}
+                <span className="font-mono text-slate-200">{selectedNode.depends.join(", ")}</span>
+              </p>
+            ) : null}
+
+            {selectedNode.kind !== "task" && selectedNode.subItems.length > 0 ? (
+              <div className="mt-2.5 flex flex-wrap gap-1">
+                {selectedNode.subItems.map((item) => (
+                  <span
+                    key={item}
+                    className="rounded-full border border-slate-800 bg-slate-950/70 px-2 py-0.5 text-[10px] text-slate-300"
+                  >
+                    {item}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {(selectedNode.kind === "task" || selectedNode.featureTitle) ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2.5">
+                {selectedNode.kind === "task" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void onToggleTaskDone(selectedNode.id, selectedNode.status !== "done")
+                    }
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                      selectedNode.status === "done"
+                        ? "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                        : "bg-emerald-400/90 text-slate-950 hover:bg-emerald-300"
+                    }`}
+                  >
+                    {selectedNode.status === "done" ? "Tandai Belum" : "Tandai Selesai"}
+                  </button>
+                ) : null}
+                {selectedNode.featureTitle ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenFeatureTasks(selectedNode.featureTitle!)}
+                    className="rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-[#7fe3ff] transition hover:border-[#35d6ff]/60 hover:bg-slate-800"
+                  >
+                    Buka di Kanban &gt;
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+interface FlowNodeCardProps {
+  node: RoadmapFlowNode;
+  selected: boolean;
+  hovered: boolean;
+  registerBox: (el: HTMLDivElement | null) => void;
+  onHoverChange: (hovered: boolean) => void;
+  onSelect: () => void;
+  onToggleDone: (done: boolean) => void;
+}
+
+function FlowNodeCard({
+  node,
+  selected,
+  hovered,
+  registerBox,
+  onHoverChange,
+  onSelect,
+  onToggleDone,
+}: FlowNodeCardProps) {
+  const isDone = node.status === "done";
+  const isFailed = node.status === "failed";
+  const isInProgress = node.status === "in_progress";
+
+  const statusBorderClass =
+    selected || hovered
+      ? "border-[#35d6ff]/70 ring-1 ring-[#35d6ff]/60 shadow-[#35d6ff]/15"
+      : isFailed
+        ? "border-rose-500/70 bg-rose-950/20 shadow-rose-500/10"
+        : isDone
+          ? "border-emerald-500/50 bg-emerald-950/15 shadow-emerald-500/10"
+          : isInProgress
+            ? "border-amber-400/60 bg-amber-950/15 shadow-amber-500/10"
+            : "border-slate-700/80 bg-[#0c1224]/95 hover:border-slate-600";
+
+  const accentBarColor = isFailed
+    ? "bg-rose-400/60"
+    : isDone
+      ? "bg-emerald-400/60"
+      : isInProgress
+        ? "bg-amber-400/60"
+        : "bg-sky-400/55";
+
+  return (
+    <div className="w-[216px] shrink-0">
+      {/* Header Label Above Box */}
+      <div className="mb-1 flex items-baseline gap-1.5 px-0.5 text-[11px]">
+        <span className="max-w-[115px] shrink-0 truncate font-mono font-semibold text-white">
+          {node.routeLabel}
+        </span>
+        <span className="truncate text-slate-400">{node.subtitle}</span>
+      </div>
+
+      {/* Inner Blueprint Wireframe Box */}
+      <div
+        ref={registerBox}
+        data-interactive="true"
+        onMouseEnter={() => onHoverChange(true)}
+        onMouseLeave={() => onHoverChange(false)}
+        onClick={onSelect}
+        className={`cursor-pointer rounded-xl border p-2.5 shadow-lg transition ${statusBorderClass}`}
+      >
+        {/* Top Wireframe Chrome */}
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-1.5">
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-0.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
+            </div>
+            <span className="font-mono text-[10px] font-semibold text-slate-300">
+              {node.kind === "task" ? node.id : node.subtitle}
+            </span>
+            {node.complexity && node.complexity !== "?" ? (
+              <span className="rounded bg-slate-800/90 px-1 py-0.5 font-mono text-[9px] text-slate-400">
+                {node.complexity}
+              </span>
+            ) : null}
+          </div>
+
+          {node.kind === "task" ? (
+            <button
+              type="button"
+              aria-label={`Ubah status ${node.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleDone(!isDone);
+              }}
+              className={`grid h-4 w-4 shrink-0 place-items-center rounded border transition ${
+                isDone
+                  ? "border-emerald-400 bg-emerald-400 text-slate-950"
+                  : isFailed
+                    ? "border-rose-400/70 bg-rose-950/60 hover:border-rose-300"
+                    : "border-slate-600 bg-slate-900 hover:border-[#35d6ff]"
+              }`}
+            >
+              {isDone ? <IconCheck className="h-3 w-3" /> : null}
+            </button>
+          ) : (
+            <StatusDot status={node.status} />
+          )}
+        </div>
+
+        {/* Crisp 2-Line Title */}
+        <p
+          className={`mt-2 line-clamp-2 text-[12px] font-medium leading-snug ${
+            isDone ? "text-slate-400 line-through" : "text-slate-100"
+          }`}
+        >
+          {node.title}
+        </p>
+
+        {/* Miniature Wireframe Block Preview */}
+        <div className="mt-2 rounded-lg border border-slate-800/80 bg-slate-950/75 p-1.5">
+          <div className="flex items-center gap-1">
+            <span className={`h-1.5 w-8 rounded-full ${accentBarColor}`} />
+            <span className="h-1.5 flex-1 rounded-full bg-slate-800" />
+            <span className={`h-2 w-2 rounded-full ${accentBarColor}`} />
+          </div>
+          <div className="mt-1.5 grid grid-cols-3 gap-1">
+            <div className="h-2.5 rounded bg-slate-800/90" />
+            <div className="h-2.5 rounded bg-slate-800/70" />
+            <div className="h-2.5 rounded bg-slate-900" />
+          </div>
+        </div>
+      </div>
+
+      {/* Footer Label Below Box */}
+      <div className="mt-1 flex items-center gap-1 px-0.5 text-[10px]">
+        {isFailed ? (
+          <span className="font-medium text-rose-400">Gagal di sini · {node.id}</span>
+        ) : isInProgress ? (
+          <span className="font-medium text-amber-300">
+            Dikerjakan · {node.complexity ?? "?"}
+          </span>
+        ) : isDone ? (
+          <span className="font-medium text-emerald-400">Selesai · {node.id}</span>
+        ) : (
+          <span className="text-slate-400">
+            {node.depends.length > 0 ? `${node.depends.length} syarat` : "Siap mulai"} ·{" "}
+            {node.dependentCount} lanjutan
+          </span>
+        )}
       </div>
     </div>
   );
 }
 
 function offsetRelativeTo(el: HTMLElement, ancestor: HTMLElement) {
-  // Walk offsetParent chain because nested positioned columns reset offsetLeft/offsetTop.
   let left = 0;
   let top = 0;
   let node: HTMLElement | null = el;
-  while (node && node !== ancestor) {
+  while (node && node !== ancestor && ancestor.contains(node)) {
     left += node.offsetLeft;
     top += node.offsetTop;
     node = node.offsetParent as HTMLElement | null;
