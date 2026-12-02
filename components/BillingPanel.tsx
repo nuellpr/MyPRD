@@ -81,6 +81,7 @@ export function BillingPanel({
   plans,
   provider,
   snapJsUrl,
+  midtransClientKey = "",
   isAdmin = false,
   adminOrders = [],
 }: {
@@ -89,6 +90,7 @@ export function BillingPanel({
   plans: BillingPlanOption[];
   provider: "mock" | "midtrans" | "qris";
   snapJsUrl: string;
+  midtransClientKey?: string;
   isAdmin?: boolean;
   adminOrders?: AdminOrderItem[];
 }) {
@@ -157,7 +159,11 @@ export function BillingPanel({
         return;
       }
       if (data.snapToken) {
-        await payWithSnap(snapJsUrl, data.snapToken, { onError: setError, onSettled: () => router.refresh() });
+        await payWithSnap(snapJsUrl, data.snapToken, {
+          clientKey: data.clientKey ?? midtransClientKey,
+          onError: setError,
+          onSettled: () => router.refresh(),
+        });
       }
       router.refresh();
     } catch {
@@ -448,6 +454,7 @@ export function BillingPanel({
                         disabled={busy !== null}
                         onClick={() =>
                           void payWithSnap(snapJsUrl, order.providerRef, {
+                            clientKey: midtransClientKey,
                             onError: setError,
                             onSettled: () => router.refresh(),
                           })

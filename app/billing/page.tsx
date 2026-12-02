@@ -3,7 +3,7 @@ import { BillingPanel, type AdminOrderItem } from "@/components/BillingPanel";
 import { WordReveal } from "@/components/motion/Reveal";
 import { SiteFooter, SiteHeader } from "@/components/SiteChrome";
 import { currentUser } from "@/lib/auth";
-import { billingProvider, midtransSnapJsUrl } from "@/lib/billing";
+import { billingProvider, midtransClientKey, midtransSnapJsUrl } from "@/lib/billing";
 import { isAdminEmail } from "@/lib/env";
 import { formatDate } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
@@ -63,6 +63,7 @@ export default async function BillingPage() {
             plans={[PLANS.starter, PLANS.pro]}
             provider={provider}
             snapJsUrl={midtransSnapJsUrl()}
+            midtransClientKey={midtransClientKey()}
             isAdmin={isAdmin}
             adminOrders={adminOrders}
           />
